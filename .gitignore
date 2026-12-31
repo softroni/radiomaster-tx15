@@ -1,0 +1,6 @@
+backup/
+.DS_Store
+._*
+__pycache__/
+*.luac
+tests/out/
