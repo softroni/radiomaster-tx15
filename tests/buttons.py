@@ -57,6 +57,7 @@ class Buttons:
             self.evaluate()
             for tick in (True, False):
                 for i, l in enumerate(self.logic):
+                    if l["func"] == "FUNC_GREATER": continue   # compares the two throttles, no buttons
                     v1, v2 = l["def"].split(",")
                     if l["func"] == "FUNC_STICKY":
                         state, last = self.sticky[i]

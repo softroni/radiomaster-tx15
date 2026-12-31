@@ -120,8 +120,11 @@ local function scanChannel(map, ch)
   for i = 0, n - 1 do
     local m = model.getMix(ch, i)
     m.weight, m.offset = stored(m.weight), stored(m.offset)
-    lines[#lines + 1] = m
     map.used[m.source] = true
+    -- The student's stick may stand in for the first one: same range, so the same limit
+    local standIn = #lines == 1 and m.switch ~= 0 and m.multiplex > MUL
+                    and m.weight == lines[1].weight and m.offset == lines[1].offset
+    if not standIn then lines[#lines + 1] = m end
   end
   if #lines == 1 and not map.channel[lines[1].source] then
     map.channel[lines[1].source] = ch + 1

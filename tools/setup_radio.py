@@ -111,11 +111,24 @@ def add_student(text):
     return once(text, functions, functions + f'   {n}:\n      swtch: "SB1"\n      func: TRAINER\n      def: "sticks,1"\n')
 
 
+def share_throttle(text):
+    """With SB in the middle, the higher throttle wins. The student's replaces the teacher's only
+    while it is higher, before S1's limit. EdgeTX skips it when nothing comes in on the cable."""
+    n = len(LOGIC) + 1
+    teacher, student = mix(2, "I2", 100), mix(2, "tr(2)", 100, how="REPL", switch=f"L{n}")
+    if teacher + student in text:
+        return text
+    assert f'"L{n}"' not in text and f"\n   {n - 1}:\n      func: FUNC_" not in text, f"L{n} is in use"
+    text = once(text, teacher, teacher + student)
+    return once(text, "\ncustomFn: \n", f'\n   {n - 1}:\n      func: FUNC_GREATER\n      def: "tr(2),I2"\n      andsw: "SB1"\n'
+                "      lsPersist: 0\n      lsState: 0\n      delay: 0\n      duration: 0\ncustomFn: \n")
+
+
 def share_sticks(body):
     """With SB in the middle, teacher and student steer together: roll, pitch and yaw add up.
-    Throttle stays the student's alone, because the teacher's does not rest in the centre."""
-    for stick, student, how in ((0, 3, "ADD"), (1, 1, "ADD"), (2, 2, "REPL"), (3, 0, "ADD")):   # rudder, elevator, throttle, aileron
-        body, n = re.subn(rf"(?m)^(      {stick}:\n         srcChn: {student}\n         mode: )(?:REPL|ADD)$", rf"\g<1>{how}", body)
+    Throttle can't add up, because it does not rest in the centre: see share_throttle."""
+    for stick, student, how in ((0, 3, "ADD"), (1, 1, "ADD"), (2, 2, "OFF"), (3, 0, "ADD")):   # rudder, elevator, throttle, aileron
+        body, n = re.subn(rf"(?m)^(      {stick}:\n         srcChn: {student}\n         mode: )(?:OFF|REPL|ADD)$", rf"\g<1>{how}", body)
         assert n == 1, "the trainer sticks are not set up as expected"
     return body
 
@@ -148,7 +161,7 @@ def planned(source):
         if name in ("Meteor 75", "Air 65 II"):
             text = add_screen(text)
         if name == "Air 65 II":
-            text = add_student(add_power(text))
+            text = share_throttle(add_student(add_power(text)))
         if path.name == "radio.yml":
             text = fix_radio(text)
         result[str(path.relative_to(source))] = text

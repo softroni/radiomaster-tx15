@@ -330,8 +330,11 @@ local function scanChannel(map, ch)
   for i = 0, n - 1 do
     local m = model.getMix(ch, i)
     m.weight, m.offset = stored(m.weight), stored(m.offset)
-    lines[#lines + 1] = m
     map.used[m.source] = true
+    -- The student's stick may stand in for the first one: same range, so the same limit
+    local standIn = #lines == 1 and m.switch ~= 0 and m.multiplex > MUL
+                    and m.weight == lines[1].weight and m.offset == lines[1].offset
+    if not standIn then lines[#lines + 1] = m end
   end
   if #lines == 1 and not map.channel[lines[1].source] then
     map.channel[lines[1].source] = ch + 1
@@ -959,7 +962,7 @@ return { name = "KnobView", options = {}, create = create, update = update,
          refresh = refresh, background = background }
 </script>
 <script type="text/plain" id="lua-models">{{name="Meteor 75",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0,switch=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0,switch=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0,switch=0},{src="P1",weight=25,offset=75,mltpx=1,switch=0},{src="P1",weight=25,offset=-25,mltpx=0,switch=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0,switch=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0,switch=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0,switch=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0,switch=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0,switch=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0,switch=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0,switch=0}},[11]={{src="P1",weight=100,offset=0,mltpx=0,switch=0}},[12]={{src="P2",weight=100,offset=0,mltpx=0,switch=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0,switch=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0,switch=0}}}},
-{name="Air 65 II",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0,switch=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0,switch=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0,switch=0},{src="P1",weight=25,offset=75,mltpx=1,switch=0},{src="P1",weight=25,offset=-25,mltpx=0,switch=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0,switch=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0,switch=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0,switch=0}},[7]={{src="MAX",weight=-100,offset=0,mltpx=0,switch=0},{src="SB",weight=100,offset=0,mltpx=2,switch=1}},[8]={{src="SC",weight=100,offset=0,mltpx=0,switch=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0,switch=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0,switch=0}},[11]={{src="MAX",weight=-100,offset=0,mltpx=0,switch=0},{src="SW2",weight=-50,offset=0,mltpx=2,switch=1},{src="SW3",weight=50,offset=0,mltpx=2,switch=1},{src="SW4",weight=100,offset=0,mltpx=2,switch=1},{src="MAX",weight=0,offset=0,mltpx=2,switch=1}},[12]={{src="P2",weight=100,offset=0,mltpx=0,switch=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0,switch=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0,switch=0}}}}}</script>
+{name="Air 65 II",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0,switch=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0,switch=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0,switch=0},{src="tr(2)",weight=100,offset=0,mltpx=2,switch=1},{src="P1",weight=25,offset=75,mltpx=1,switch=0},{src="P1",weight=25,offset=-25,mltpx=0,switch=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0,switch=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0,switch=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0,switch=0}},[7]={{src="MAX",weight=-100,offset=0,mltpx=0,switch=0},{src="SB",weight=100,offset=0,mltpx=2,switch=1}},[8]={{src="SC",weight=100,offset=0,mltpx=0,switch=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0,switch=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0,switch=0}},[11]={{src="MAX",weight=-100,offset=0,mltpx=0,switch=0},{src="SW2",weight=-50,offset=0,mltpx=2,switch=1},{src="SW3",weight=50,offset=0,mltpx=2,switch=1},{src="SW4",weight=100,offset=0,mltpx=2,switch=1},{src="MAX",weight=0,offset=0,mltpx=2,switch=1}},[12]={{src="P2",weight=100,offset=0,mltpx=0,switch=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0,switch=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0,switch=0}}}}}</script>
 <script src="https://cdn.jsdelivr.net/npm/fengari-web@0.1.4/dist/fengari-web.js"></script>
 <script>{
 const $=i=>document.getElementById(i),src=i=>$('lua-'+i).textContent

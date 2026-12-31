@@ -285,7 +285,12 @@ def test_student():
     assert re.findall(r'swtch: "(\w+)"\n +func: TRAINER\n +def: "(.*)"', functions) == [("SB1", "sticks,1")]
     assert "trainerData: \n   mode: MASTER_TRAINER_JACK\n" in text
     trainer = re.findall(r"srcChn: (\d)\n +mode: (\w+)\n +studWeight: (\d+)", section(SETTINGS["RADIO/radio.yml"], "trainer"))
-    assert trainer == [("3", "ADD", "100"), ("1", "ADD", "100"), ("2", "REPL", "100"), ("0", "ADD", "100")], "only steering is shared"
+    assert trainer == [("3", "ADD", "100"), ("1", "ADD", "100"), ("2", "OFF", "100"), ("0", "ADD", "100")], "only steering is shared"
+    # the higher throttle wins: the student's replaces the teacher's while it is higher, then S1 limits it
+    lines = [dict(re.findall(r'(?m)^ +(\w+): *"?(.*?)"? *$', m)) for m in re.split(r"(?m)^ - *$", section(text, "mixData"))[1:]]
+    assert [(m["srcRaw"], m["mltpx"], m["weight"], m["swtch"]) for m in lines if m["destCh"] == "2"] == [
+        ("I2", "ADD", "100", "NONE"), ("tr(2)", "REPL", "100", "L5"), ("P1", "MUL", "25", "NONE"), ("P1", "ADD", "25", "NONE")]
+    assert re.search(r'(?m)^   4:\n +func: FUNC_GREATER\n +def: "tr\(2\),I2"\n +andsw: "SB1"\n', section(text, "logicalSw"))
     number = re.findall(r"(?m)^   (\d+): *$", functions)
     assert len(number) == len(set(number)), "two functions in one place"
     mixes = [dict(re.findall(r'(?m)^ +(\w+): *"?(.*?)"? *$', m)) for m in re.split(r"(?m)^ - *$", section(text, "mixData"))[1:]]
@@ -301,7 +306,7 @@ def test_student():
     amber, teal = 0xFABE50, 0x5DCAA5
     r.lua.execute("SIM.trainer = 1"); r.put("SB", 0, 0.5); has(r.words(), "SB", "Both fly")
     r.run(3); assert r.around("Both fly") == teal
-    r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Both flying"); r.fits()
+    r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Both flying", "S1 Max throttle"); r.fits()
     r.lua.execute("SIM.trainer = 2"); r.run(0.5); has(r.words(), "No student")   # cable out
     assert "Both flying" not in r.words()
     r.run(3); has(r.words(), "No student"); r.lua.execute("SIM.trainer = 3"); r.run(3); has(r.words(), "Both flying")
