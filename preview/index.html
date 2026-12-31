@@ -37,7 +37,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
 @media(max-width:520px){.radio{border-radius:22px;padding:12px}#sw,#keys{grid-template-columns:repeat(3,1fr)}.knobs,.live{grid-template-columns:1fr}.row label{margin-left:0}}
 </style></head><body><main>
 <h1>KnobView</h1>
-<p>Flip SE down to arm and watch the drone take off into the flight view. Put SB in the middle to let the student fly, and up to take over; untick the cable to see what happens without it. SW1 to SW4 choose video power; hold SW5 for one second for Pit. This is the widget's real code with your radio's own models. The Meteor 75 shows what it does today.</p>
+<p>Flip SE down to arm and watch the drone take off into the flight view. Put SB in the middle to fly together with the student, and up to take over; untick the cable to see what happens without it. SW1 to SW4 choose video power; hold SW5 for one second for Pit. This is the widget's real code with your radio's own models. The Meteor 75 shows what it does today.</p>
 <div class="radio">
  <div class="knobs">
   <label for="s1"><i class="dial" id="d1"></i>S1<input type="range" id="s1" min="-1024" max="1024" value="430"></label>
@@ -159,13 +159,13 @@ function loadScript() return CONFIG_CHUNK end
 -- video:  names for the buttons SW1 to SW5, shown only when they are set up. The first is
 --         also what the radio sends when no button is on. The last is Pit, which needs a
 --         one-second hold; pit is the logical switch that is on in Pit (tools/setup_radio.py).
--- student: the switch whose middle position gives the sticks to a student's radio on
+-- student: the switch whose middle position lets a student's radio fly too, on
 --         the trainer cable (tools/setup_radio.py). The drone is not told about that position.
 -- A switch with no names shows "?" if it is sent to the drone, "-" if not.
 
 local whoop = {
   SA = { up = "Angle",  mid = "Horizon",    down = "Air" },
-  SB = { up = "You fly", mid = "Student",   down = "Turtle" }, student = "SB",
+  SB = { up = "You fly", mid = "Both fly",  down = "Turtle" }, student = "SB",
   SC = { up = "Normal", mid = "Headfree",   down = "Set front" },
   SD = { up = "Off",    mid = "Clean view", down = "Trainer" },
   SE = { up = "Safe",   down = "Armed" },
@@ -785,7 +785,7 @@ end
 
 local function drawFlight(w, d, width, height)
   drawWhoop(21, 17, 13, bladeAngle(w, d.linked), d.linked and TEXT or RED)
-  text(42, 7, d.student and "Student flies" or w.model, 0, d.student and AMBER or TEXT)
+  text(42, 7, d.student and "Both flying" or w.model, 0, d.student and AMBER or TEXT)
   text(math.floor(width / 2), 3, d.mode or "", MIDSIZE + CENTER, TEXT)
   pill(width - 8, 6, d.state, d.color)
 

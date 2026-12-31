@@ -575,7 +575,7 @@ end
 
 local function drawFlight(w, d, width, height)
   drawWhoop(21, 17, 13, bladeAngle(w, d.linked), d.linked and TEXT or RED)
-  text(42, 7, d.student and "Student flies" or w.model, 0, d.student and AMBER or TEXT)
+  text(42, 7, d.student and "Both flying" or w.model, 0, d.student and AMBER or TEXT)
   text(math.floor(width / 2), 3, d.mode or "", MIDSIZE + CENTER, TEXT)
   pill(width - 8, 6, d.state, d.color)
 

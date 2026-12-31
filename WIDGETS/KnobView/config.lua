@@ -8,13 +8,13 @@
 -- video:  names for the buttons SW1 to SW5, shown only when they are set up. The first is
 --         also what the radio sends when no button is on. The last is Pit, which needs a
 --         one-second hold; pit is the logical switch that is on in Pit (tools/setup_radio.py).
--- student: the switch whose middle position gives the sticks to a student's radio on
+-- student: the switch whose middle position lets a student's radio fly too, on
 --         the trainer cable (tools/setup_radio.py). The drone is not told about that position.
 -- A switch with no names shows "?" if it is sent to the drone, "-" if not.
 
 local whoop = {
   SA = { up = "Angle",  mid = "Horizon",    down = "Air" },
-  SB = { up = "You fly", mid = "Student",   down = "Turtle" }, student = "SB",
+  SB = { up = "You fly", mid = "Both fly",  down = "Turtle" }, student = "SB",
   SC = { up = "Normal", mid = "Headfree",   down = "Set front" },
   SD = { up = "Off",    mid = "Clean view", down = "Trainer" },
   SE = { up = "Safe",   down = "Armed" },

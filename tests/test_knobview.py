@@ -112,7 +112,7 @@ def has(words, *wanted):
 def test_setup():
     r = Radio("model2.yml")
     has(r.words(), "Safe", "Drone battery", "4.28 V", "93%", "7.9 V", "80%", "Max throttle", "Rates",
-        "Angle", "Horizon", "Air", "You fly", "Student", "Turtle", "Headfree", "Set front", "Clean view",
+        "Angle", "Horizon", "Air", "You fly", "Both fly", "Turtle", "Headfree", "Set front", "Clean view",
         "Trainer", "Armed", "Beeper", "Hold: Pit", "25", "100", "200", "400")
     # S1 multiplies throttle: the cap must match the mix, 50% to 100%
     for raw, want in ((-1024, "50%"), (0, "75%"), (1024, "100%")):
@@ -284,6 +284,8 @@ def test_student():
     functions = section(text, "customFn")
     assert re.findall(r'swtch: "(\w+)"\n +func: TRAINER\n +def: "(.*)"', functions) == [("SB1", "sticks,1")]
     assert "trainerData: \n   mode: MASTER_TRAINER_JACK\n" in text
+    trainer = re.findall(r"srcChn: (\d)\n +mode: (\w+)\n +studWeight: (\d+)", section(SETTINGS["RADIO/radio.yml"], "trainer"))
+    assert trainer == [("3", "ADD", "100"), ("1", "ADD", "100"), ("2", "REPL", "100"), ("0", "ADD", "100")], "only steering is shared"
     number = re.findall(r"(?m)^   (\d+): *$", functions)
     assert len(number) == len(set(number)), "two functions in one place"
     mixes = [dict(re.findall(r'(?m)^ +(\w+): *"?(.*?)"? *$', m)) for m in re.split(r"(?m)^ - *$", section(text, "mixData"))[1:]]
@@ -297,15 +299,15 @@ def test_student():
 
     r = Radio("model2.yml")
     amber, teal = 0xFABE50, 0x5DCAA5
-    r.lua.execute("SIM.trainer = 1"); r.put("SB", 0, 0.5); has(r.words(), "SB", "Student")
-    r.run(3); assert r.around("Student") == teal
-    r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Student flies"); r.fits()
+    r.lua.execute("SIM.trainer = 1"); r.put("SB", 0, 0.5); has(r.words(), "SB", "Both fly")
+    r.run(3); assert r.around("Both fly") == teal
+    r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Both flying"); r.fits()
     r.lua.execute("SIM.trainer = 2"); r.run(0.5); has(r.words(), "No student")   # cable out
-    assert "Student flies" not in r.words()
-    r.run(3); has(r.words(), "No student"); r.lua.execute("SIM.trainer = 3"); r.run(3); has(r.words(), "Student flies")
+    assert "Both flying" not in r.words()
+    r.run(3); has(r.words(), "No student"); r.lua.execute("SIM.trainer = 3"); r.run(3); has(r.words(), "Both flying")
     r.put("SB", -1024, 0.5); has(r.words(), "You fly"); r.run(3)
-    assert "Student flies" not in r.words() and "Air 65 II" in r.words()
-    r = Radio("model2.yml"); r.put("SB", 0, 3); assert r.around("Student") == amber, "no student's radio"
+    assert "Both flying" not in r.words() and "Air 65 II" in r.words()
+    r = Radio("model2.yml"); r.put("SB", 0, 3); assert r.around("Both fly") == amber, "no student's radio"
     return r
 
 
@@ -314,7 +316,7 @@ def test_meteor():
     r = Radio("model1.yml")
     has(r.words(), "Meteor 75", "Max throttle", "25 mW", "100 mW", "200 mW", "Turtle", "Trainer",
         "Headfree", "Style 1")
-    for word in ("Student", "Clean view", "Video mW", "Rates"):
+    for word in ("Both fly", "Clean view", "Video mW", "Rates"):
         assert word not in r.words(), word
     r.set("SE", 1024); r.state("ANGL"); r.put("SB", 1024, 3)
     has(r.words(), "200 mW", "Armed")
