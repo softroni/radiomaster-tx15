@@ -1,4 +1,4 @@
-<h1 align="center">KnobView</h1>
+<h1 align="center">RadioMaster TX15 Widget: KnobView</h1>
 
 <p align="center">
   <b>See what every knob and switch on your radio does, while you fly.</b><br>
@@ -34,7 +34,7 @@ one look: in plain words, with icons and colors, and big enough to read in the a
 
 You need a TX15 or TX15 Max with EdgeTX 3.0, and a Betaflight drone on ExpressLRS that arms with **SE down**.
 
-1. [Download this project](https://github.com/softroni/radiomaster-tx15/archive/refs/heads/main.zip) and unzip it.
+1. [Download this project](https://github.com/softroni/radiomaster-tx15-knobview/archive/refs/heads/main.zip) and unzip it.
 2. Connect the radio by USB and choose **USB Storage (SD)**.
 3. Copy the folder `WIDGETS/KnobView` into `WIDGETS` on the radio's card. Eject the card and restart the radio.
 4. In the radio's screen settings, add a screen with the full-screen (1 × 1) layout. Turn off its top bar,
