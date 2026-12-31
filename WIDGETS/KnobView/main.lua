@@ -10,13 +10,11 @@
 
 local POTS     = { { "S1", "s1" }, { "S2", "s2" } }
 local SWITCHES = { "SA", "SB", "SC", "SD", "SE", "SF" }
-local VIDEO    = { "SW1", "SW2", "SW3", "SW4", "SW5" }
-local TALK     = "SW6"
+local TWO_WAY  = { SE = true, SF = true }   -- the others have three positions
+local BUTTONS  = 6      -- SW1 to SW6
 local POS      = { "up", "mid", "down" }
 
 local MUL       = 1      -- MLTPX_MUL in EdgeTX myeeprom.h (ADD is 0)
-local SW_NONE   = 0      -- switch types
-local SW_3POS   = 3
 local CHANNELS  = 32
 local PER_FRAME = 4      -- channels scanned per frame
 local RESCAN    = 500    -- 5 s, in 10 ms ticks
@@ -106,7 +104,11 @@ local function scanChannel(map, ch)
   local n = model.getMixesCount(ch)
   if n == 0 then return end
   local lines = {}
-  for i = 0, n - 1 do lines[#lines + 1] = model.getMix(ch, i) end
+  for i = 0, n - 1 do
+    local m = model.getMix(ch, i)
+    lines[#lines + 1] = m
+    map.used[m.source] = true
+  end
   if #lines == 1 and not map.channel[lines[1].source] then
     map.channel[lines[1].source] = ch + 1
   end
@@ -118,7 +120,7 @@ local function scanStep(w)
   local now = getTime()
   if not w.next then
     if w.map and now - w.scanned < RESCAN then return end
-    w.next, w.step = { channel = {}, limiter = {} }, 0
+    w.next, w.step = { channel = {}, limiter = {}, used = {} }, 0
   end
   for _ = 1, PER_FRAME do
     scanChannel(w.next, w.step)
@@ -435,7 +437,7 @@ local function drawSwitch(w, name, x, y, cw, h)
   local mid = x + math.floor(cw / 2)
   text(mid, y + 4, name, CENTER, TEXT)
   local now   = posOf(w.ids[name])
-  local list  = w.types[name] == SW_3POS and { 1, 2, 3 } or { 1, 3 }
+  local list  = TWO_WAY[name] and { 1, 3 } or { 1, 2, 3 }
   local rh    = math.floor((h - 28) / #list)
   local row   = 1
   for i, pos in ipairs(list) do if pos == now then row = i end end
@@ -623,33 +625,22 @@ local function setup(w)
   if not w.cfg then return end
   w.model = model.getInfo().name
   w.names = w.cfg.models[w.model] or {}
-  w.ids, w.types, w.pots, w.switches = {}, {}, {}, {}
+  w.ids, w.pots, w.switches = {}, {}, {}
   w.last, w.hot, w.pop, w.map, w.next = {}, {}, nil, nil, nil
   w.at, w.decay, w.drawn, w.swap = {}, 1, nil, nil
-  w.video, w.talk, w.talkPos = nil, nil, nil
+  w.buttons, w.video, w.talk, w.talkPos = nil, nil, nil, nil
   for _, p in ipairs(POTS) do
     local f = getFieldInfo(p[2])
     if f then w.ids[p[1]] = f.id; w.pots[#w.pots + 1] = p[1] end
   end
   for _, s in ipairs(SWITCHES) do
     local f = getFieldInfo(s)
-    if f then
-      w.ids[s], w.types[s] = f.id, getSwitchInfo(f.id).type
-      if w.types[s] ~= SW_NONE then w.switches[#w.switches + 1] = s end
-    end
+    if f then w.ids[s] = f.id; w.switches[#w.switches + 1] = s end
   end
-  local function button(s)
-    local f = getFieldInfo(s)
-    local info = f and getSwitchInfo(f.id)
-    return info and info.type ~= SW_NONE and f.id or nil
-  end
-  if w.names.video then
-    local ids = {}
-    for i, s in ipairs(VIDEO) do ids[i] = button(s) end
-    local all = true
-    for i = 1, #VIDEO do all = all and ids[i] ~= nil end
-    if all then w.video = ids end
-    w.talk = button(TALK)
+  -- EdgeTX cannot look the buttons up by name, but they directly follow the switches
+  if w.names.video and w.ids.SA then
+    w.buttons = {}
+    for i = 1, BUTTONS do w.buttons[i] = w.ids.SA + #SWITCHES + i - 1 end
   end
 end
 
@@ -668,6 +659,11 @@ end
 local function tick(w)
   scanStep(w)
   if not w.map then return nil end
+  -- Use the buttons only when the model really sends the first and last to the drone
+  local b = w.buttons
+  if b and w.map.used[b[1]] and w.map.used[b[5]] then
+    w.video, w.talk = { b[1], b[2], b[3], b[4], b[5] }, b[6]
+  end
   w.knobs = {}
   for i, p in ipairs(w.pots) do w.knobs[i] = readKnob(w, p) end
   local d = readState(w)

@@ -1,5 +1,5 @@
 """Run KnobView in Lua 5.3 against real model files: python tests/test_knobview.py [MODELS dir]"""
-import glob, pathlib, sys
+import glob, pathlib, re, sys
 from concurrent.futures import ProcessPoolExecutor
 from lupa.lua53 import LuaRuntime
 from PIL import ImageFont
@@ -234,6 +234,27 @@ def test_motion():
     return r
 
 
+def test_api():
+    """The widget and the simulator may only use what the radio's firmware has."""
+    known = {n for n in (ROOT / "tests/firmware_api.txt").read_text().split("\n") if n[:1] != "#"}
+    lua = LuaRuntime()
+    own = set(lua.globals())
+    sim = (ROOT / "tests/sim.lua").read_text()
+    lua.execute(sim)
+    offered = {n for n in set(lua.globals()) - own if n not in ("SIM", "lcd", "model")}
+    offered |= set(lua.globals().lcd) | set(lua.globals().model)
+    assert offered <= known, f"simulator offers more than the radio: {offered - known}"
+    code = re.sub(r"--[^\n]*", "", (ROOT / "WIDGETS/KnobView/main.lua").read_text())
+    used = set(re.findall(r"\b(?:lcd|model)\.(\w+)", code))
+    assert used <= known, f"not on the radio: {used - known}"
+    # Every other function it calls must come from Lua itself, the widget or the firmware
+    names = set(re.findall(r"(?<![\w.:\"])([A-Za-z_]\w*)\s*\(", re.sub(r'"[^"\n]*"', '""', code)))
+    local = set(re.findall(r"local function (\w+)", code)) | own | {
+        "if", "and", "or", "not", "return", "in", "elseif", "while", "function", "then", "else"}
+    assert names - local <= known, f"not on the radio: {names - local - known}"
+    return Radio("model2.yml")
+
+
 def peak_of(test):
     return test().peak
 
@@ -254,7 +275,7 @@ def test_other():
     return r
 
 
-TESTS = (test_setup, test_flight, test_meteor, test_motion, test_alerts, test_heat, test_other)
+TESTS = (test_api, test_setup, test_flight, test_meteor, test_motion, test_alerts, test_heat, test_other)
 
 
 def main():

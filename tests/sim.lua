@@ -1,4 +1,5 @@
--- A stand-in for the EdgeTX 3.0 Lua API, shared by the tests and the preview.
+-- A stand-in for the radio's Lua API, shared by the tests and the preview. It may only
+-- offer what the radio's own firmware has: see firmware_api.txt.
 -- The host provides host_rect(x,y,w,h,rgb), host_text(x,y,s,px,align,rgb),
 -- host_width(s,px), host_circle(x,y,r,rgb),
 -- host_line(x1,y1,x2,y2,rgb) and host_say(what).
@@ -60,15 +61,14 @@ end
 function SIM.set(name, v) SIM.val[SRC[name]] = v end
 function getTime() return SIM.t end
 function getRSSI() return SIM.link and 90 or 0 end
-function getFieldInfo(n) if SRC[n] then return { id = SRC[n], name = n } end end
+-- Like the radio: SA to SF have names here, SW1 to SW6 do not
+function getFieldInfo(n)
+  if SRC[n] and not string.find(n, "^SW") then return { id = SRC[n], name = n } end
+end
 function getValue(id)
   if id == "FM" then return SIM.fm or 0 end   -- EdgeTX gives 0 for an unknown sensor
   if type(id) == "string" then return SIM.sensor[id] or 0 end
   return SIM.val[id] or -1024
-end
-function getSwitchInfo(id)
-  local s = SIM.model.switches[id - 199]
-  return s and { type = s.type, name = s.name, isCustomisableSwitch = id > 205 }
 end
 model = {
   getInfo = function() return { name = SIM.model.name } end,

@@ -1,5 +1,6 @@
 """Write edited copies of the radio's settings for KnobView. Never touches the source.
     python tools/setup_radio.py SOURCE DEST     (both hold MODELS/ and RADIO/)
+Running it on settings that already have some or all of the changes is fine.
 
 Air 65 II: SW1-SW5 choose video power on CH11 (S1 only fed that channel, which the
 drone ignores), SW6 speaks. Both whoops: a KnobView screen, shown first. Radio: the
@@ -42,16 +43,23 @@ def button(n, name, kind, group, state, on, off):
 
 
 def add_screen(text):
-    assert "KnobView" not in text, "KnobView is already on this model"
-    screens = re.search(r"(?m)^screenData: \n((?: .*\n)+)", text)
-    n = len(re.findall(r"(?m)^   \d+:$", screens.group(1)))
-    text = once(text, screens.group(0), screens.group(0) +
-                f'   {n}:\n      LayoutId: "Layout1x1AM"\n      layoutData: \n         zones: \n'
-                f'            0:\n               widgetName: "KnobView"\n')
+    """Full screen without top bar, sliders or trims. Not "App mode" (Layout1x1AM): that
+    puts the EdgeTX logo over the top left corner of the widget."""
+    screens = re.search(r"(?m)^screenData: \n((?: .*\n)+)", text).group(1)
+    others = re.sub(r"(?m)^   \d+:\n(?:    .*\n)*?               widgetName: \"KnobView\"\n(?:    .*\n)*", "", screens)
+    n = len(re.findall(r"(?m)^   \d+:$", others))
+    assert re.findall(r"(?m)^   (\d+):$", others) == [str(i) for i in range(n)], "KnobView is not the last screen"
+    off = "".join(f"            {i}:\n               type: Bool\n               value: \n"
+                  f"                  boolValue: 0\n" for i in range(5))
+    text = once(text, screens, others +
+                f'   {n}:\n      LayoutId: "Layout1x1"\n      layoutData: \n         zones: \n'
+                f'            0:\n               widgetName: "KnobView"\n         options: \n{off}')
     return re.sub(r"(?m)^view: \d+$", f"view: {n}", text, count=1)
 
 
 def add_power(text):
+    if mix(10, "SW1", -50) in text:
+        return text   # already done
     # Exactly one button of the group is on, so CH11 is twice its weight.
     # -100, -50, 0, 50 and 100% stay distinct in every ExpressLRS switch mode.
     text = once(text, mix(10, "P1", 100), "".join(
@@ -70,7 +78,11 @@ def fix_backlight(text):
     assert head == f"checksum: {crc16(body.replace(chr(10), chr(13) + chr(10)).encode())}", "checksum"
     functions = "".join(f'   {i}:\n      swtch: "{s}"\n      func: BACKLIGHT\n      def: "{d},1"\n'
                         for i, (s, d) in enumerate((("SE0", "P2"), ("SE2", "MIN"), ("SF2", "P2"))))
-    body = once(body, "customFn: \n" + functions, "")
+    # Switched off, not deleted: this firmware keeps the old ones in memory while it
+    # reloads its settings, and would write deleted ones back.
+    if functions in body:
+        body = once(body, functions, re.sub(r'swtch: "\w+"', 'swtch: "NONE"', functions))
+    assert not re.search(r'swtch: "S\w+"\n +func: BACKLIGHT', body), "another backlight function is active"
     body, n = re.subn(r"(?m)^backlightBright: \d+$", f"backlightBright: {100 - BRIGHTNESS}", body)
     assert n == 1
     return f"checksum: {crc16(body.replace(chr(10), chr(13) + chr(10)).encode())}\n{body}"

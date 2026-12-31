@@ -62,7 +62,8 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
  <label for="tx">Radio battery<output id="o-tx"></output><input type="range" id="tx" min="6.4" max="8.4" step="0.1" value="7.9"></label>
 </div>
 </main>
-<script type="text/plain" id="lua-sim">-- A stand-in for the EdgeTX 3.0 Lua API, shared by the tests and the preview.
+<script type="text/plain" id="lua-sim">-- A stand-in for the radio's Lua API, shared by the tests and the preview. It may only
+-- offer what the radio's own firmware has: see firmware_api.txt.
 -- The host provides host_rect(x,y,w,h,rgb), host_text(x,y,s,px,align,rgb),
 -- host_width(s,px), host_circle(x,y,r,rgb),
 -- host_line(x1,y1,x2,y2,rgb) and host_say(what).
@@ -124,15 +125,14 @@ end
 function SIM.set(name, v) SIM.val[SRC[name]] = v end
 function getTime() return SIM.t end
 function getRSSI() return SIM.link and 90 or 0 end
-function getFieldInfo(n) if SRC[n] then return { id = SRC[n], name = n } end end
+-- Like the radio: SA to SF have names here, SW1 to SW6 do not
+function getFieldInfo(n)
+  if SRC[n] and not string.find(n, "^SW") then return { id = SRC[n], name = n } end
+end
 function getValue(id)
   if id == "FM" then return SIM.fm or 0 end   -- EdgeTX gives 0 for an unknown sensor
   if type(id) == "string" then return SIM.sensor[id] or 0 end
   return SIM.val[id] or -1024
-end
-function getSwitchInfo(id)
-  local s = SIM.model.switches[id - 199]
-  return s and { type = s.type, name = s.name, isCustomisableSwitch = id > 205 }
 end
 model = {
   getInfo = function() return { name = SIM.model.name } end,
@@ -212,13 +212,11 @@ return {
 
 local POTS     = { { "S1", "s1" }, { "S2", "s2" } }
 local SWITCHES = { "SA", "SB", "SC", "SD", "SE", "SF" }
-local VIDEO    = { "SW1", "SW2", "SW3", "SW4", "SW5" }
-local TALK     = "SW6"
+local TWO_WAY  = { SE = true, SF = true }   -- the others have three positions
+local BUTTONS  = 6      -- SW1 to SW6
 local POS      = { "up", "mid", "down" }
 
 local MUL       = 1      -- MLTPX_MUL in EdgeTX myeeprom.h (ADD is 0)
-local SW_NONE   = 0      -- switch types
-local SW_3POS   = 3
 local CHANNELS  = 32
 local PER_FRAME = 4      -- channels scanned per frame
 local RESCAN    = 500    -- 5 s, in 10 ms ticks
@@ -308,7 +306,11 @@ local function scanChannel(map, ch)
   local n = model.getMixesCount(ch)
   if n == 0 then return end
   local lines = {}
-  for i = 0, n - 1 do lines[#lines + 1] = model.getMix(ch, i) end
+  for i = 0, n - 1 do
+    local m = model.getMix(ch, i)
+    lines[#lines + 1] = m
+    map.used[m.source] = true
+  end
   if #lines == 1 and not map.channel[lines[1].source] then
     map.channel[lines[1].source] = ch + 1
   end
@@ -320,7 +322,7 @@ local function scanStep(w)
   local now = getTime()
   if not w.next then
     if w.map and now - w.scanned < RESCAN then return end
-    w.next, w.step = { channel = {}, limiter = {} }, 0
+    w.next, w.step = { channel = {}, limiter = {}, used = {} }, 0
   end
   for _ = 1, PER_FRAME do
     scanChannel(w.next, w.step)
@@ -637,7 +639,7 @@ local function drawSwitch(w, name, x, y, cw, h)
   local mid = x + math.floor(cw / 2)
   text(mid, y + 4, name, CENTER, TEXT)
   local now   = posOf(w.ids[name])
-  local list  = w.types[name] == SW_3POS and { 1, 2, 3 } or { 1, 3 }
+  local list  = TWO_WAY[name] and { 1, 3 } or { 1, 2, 3 }
   local rh    = math.floor((h - 28) / #list)
   local row   = 1
   for i, pos in ipairs(list) do if pos == now then row = i end end
@@ -825,33 +827,22 @@ local function setup(w)
   if not w.cfg then return end
   w.model = model.getInfo().name
   w.names = w.cfg.models[w.model] or {}
-  w.ids, w.types, w.pots, w.switches = {}, {}, {}, {}
+  w.ids, w.pots, w.switches = {}, {}, {}
   w.last, w.hot, w.pop, w.map, w.next = {}, {}, nil, nil, nil
   w.at, w.decay, w.drawn, w.swap = {}, 1, nil, nil
-  w.video, w.talk, w.talkPos = nil, nil, nil
+  w.buttons, w.video, w.talk, w.talkPos = nil, nil, nil, nil
   for _, p in ipairs(POTS) do
     local f = getFieldInfo(p[2])
     if f then w.ids[p[1]] = f.id; w.pots[#w.pots + 1] = p[1] end
   end
   for _, s in ipairs(SWITCHES) do
     local f = getFieldInfo(s)
-    if f then
-      w.ids[s], w.types[s] = f.id, getSwitchInfo(f.id).type
-      if w.types[s] ~= SW_NONE then w.switches[#w.switches + 1] = s end
-    end
+    if f then w.ids[s] = f.id; w.switches[#w.switches + 1] = s end
   end
-  local function button(s)
-    local f = getFieldInfo(s)
-    local info = f and getSwitchInfo(f.id)
-    return info and info.type ~= SW_NONE and f.id or nil
-  end
-  if w.names.video then
-    local ids = {}
-    for i, s in ipairs(VIDEO) do ids[i] = button(s) end
-    local all = true
-    for i = 1, #VIDEO do all = all and ids[i] ~= nil end
-    if all then w.video = ids end
-    w.talk = button(TALK)
+  -- EdgeTX cannot look the buttons up by name, but they directly follow the switches
+  if w.names.video and w.ids.SA then
+    w.buttons = {}
+    for i = 1, BUTTONS do w.buttons[i] = w.ids.SA + #SWITCHES + i - 1 end
   end
 end
 
@@ -870,6 +861,11 @@ end
 local function tick(w)
   scanStep(w)
   if not w.map then return nil end
+  -- Use the buttons only when the model really sends the first and last to the drone
+  local b = w.buttons
+  if b and w.map.used[b[1]] and w.map.used[b[5]] then
+    w.video, w.talk = { b[1], b[2], b[3], b[4], b[5] }, b[6]
+  end
   w.knobs = {}
   for i, p in ipairs(w.pots) do w.knobs[i] = readKnob(w, p) end
   local d = readState(w)
@@ -903,8 +899,8 @@ end
 return { name = "KnobView", options = {}, create = create, update = update,
          refresh = refresh, background = background }
 </script>
-<script type="text/plain" id="lua-models">{{name="Meteor 75",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0},{src="P1",weight=25,offset=75,mltpx=1},{src="P1",weight=25,offset=-25,mltpx=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0}},[11]={{src="P1",weight=100,offset=0,mltpx=0}},[12]={{src="P2",weight=100,offset=0,mltpx=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0}}},switches={{type=3,name="SA"},{type=3,name="SB"},{type=3,name="SC"},{type=3,name="SD"},{type=2,name="SE"},{type=1,name="SF"},{type=0,name=""},{type=0,name=""},{type=0,name=""},{type=0,name=""},{type=0,name=""},{type=0,name=""}}},
-{name="Air 65 II",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0},{src="P1",weight=25,offset=75,mltpx=1},{src="P1",weight=25,offset=-25,mltpx=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0}},[11]={{src="SW1",weight=-50,offset=0,mltpx=0},{src="SW3",weight=-25,offset=0,mltpx=0},{src="SW4",weight=25,offset=0,mltpx=0},{src="SW5",weight=50,offset=0,mltpx=0}},[12]={{src="P2",weight=100,offset=0,mltpx=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0}}},switches={{type=3,name="SA"},{type=3,name="SB"},{type=3,name="SC"},{type=3,name="SD"},{type=2,name="SE"},{type=1,name="SF"},{type=2,name="PIT"},{type=2,name="25"},{type=2,name="100"},{type=2,name="200"},{type=2,name="400"},{type=1,name="SAY"}}}}</script>
+<script type="text/plain" id="lua-models">{{name="Meteor 75",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0},{src="P1",weight=25,offset=75,mltpx=1},{src="P1",weight=25,offset=-25,mltpx=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0}},[11]={{src="P1",weight=100,offset=0,mltpx=0}},[12]={{src="P2",weight=100,offset=0,mltpx=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0}}}},
+{name="Air 65 II",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0},{src="P1",weight=25,offset=75,mltpx=1},{src="P1",weight=25,offset=-25,mltpx=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0}},[11]={{src="SW1",weight=-50,offset=0,mltpx=0},{src="SW3",weight=-25,offset=0,mltpx=0},{src="SW4",weight=25,offset=0,mltpx=0},{src="SW5",weight=50,offset=0,mltpx=0}},[12]={{src="P2",weight=100,offset=0,mltpx=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0}}}}}</script>
 <script src="https://cdn.jsdelivr.net/npm/fengari-web@0.1.4/dist/fengari-web.js"></script>
 <script>{
 const $=i=>document.getElementById(i),src=i=>$('lua-'+i).textContent

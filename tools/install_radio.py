@@ -21,6 +21,9 @@ for rel, data in work.items():
     (radio / rel).parent.mkdir(parents=True, exist_ok=True)
     with open(radio / rel, "wb") as f:
         f.write(data); f.flush(); os.fsync(f.fileno())
+for rel in work:                   # the radio's compiled copy of the previous version
+    if rel.suffix == ".lua":
+        (radio / rel).with_suffix(".luac").unlink(missing_ok=True)
 for p in hidden:                   # macOS adds these on its own
     p.unlink(missing_ok=True)
 for rel, data in work.items():
