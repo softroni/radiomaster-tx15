@@ -17,7 +17,7 @@ POWER = [("25", -100, (0, 120, 0)), ("100", -50, (150, 110, 0)), ("200", 50, (20
 # see every button pressed for a moment. Pit is pressed last and clears the others, and being
 # momentary it then lets go by itself: no button is left on, so 25 mW.
 # Pit itself needs one second. It is refused while SW6 is pressed too, as in a glitch, and
-# while a power is chosen. Choosing a power ends it.
+# while a power is chosen. Choosing a power ends it. A restart keeps it (see remember_pit).
 LOGIC = [("AND", "SW10,SW20", "SW30", 0),      # L1
          ("AND", "SW40,L1", "NONE", 0),        # L2: no power chosen
          ("AND", "SW52,L2", "SW60", 10),       # L3: Pit held for 1.0 s
@@ -66,6 +66,16 @@ def add_screen(text):
                 f'   {n}:\n      LayoutId: "Layout1x1"\n      layoutData: \n         zones: \n'
                 f'            0:\n               widgetName: "KnobView"\n         options: \n{off}')
     return re.sub(r"(?m)^view: \d+$", f"view: {n}", text, count=1)
+
+
+def remember_pit(text):
+    """Pit comes back after a restart, like the powers do: EdgeTX saves the state of a sticky
+    switch, and lsPersist makes it use that again when the radio starts."""
+    n = len(LOGIC) - 1
+    text, found = re.subn(rf'(?m)^(   {n}:\n      func: FUNC_STICKY\n      def: "{LOGIC[n][1]}"\n      andsw: "NONE"\n      lsPersist: )[01]$',
+                          r"\g<1>1", text)
+    assert found == 1, "the Pit switch is not set up as expected"
+    return text
 
 
 def add_power(text):
@@ -161,7 +171,7 @@ def planned(source):
         if name in ("Meteor 75", "Air 65 II"):
             text = add_screen(text)
         if name == "Air 65 II":
-            text = share_throttle(add_student(add_power(text)))
+            text = share_throttle(add_student(remember_pit(add_power(text))))
         if path.name == "radio.yml":
             text = fix_radio(text)
         result[str(path.relative_to(source))] = text

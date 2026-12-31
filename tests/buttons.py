@@ -21,16 +21,17 @@ class Buttons:
         mixes = [dict(re.findall(r'(?m)^ +(\w+): *"?(.*?)"? *$', m)) for m in mixes]
         self.mixes = [m for m in mixes if m["destCh"] == "10"]
         self.on = {n: c["state"] == "1" for n, c in self.cfg.items()}
+        self.saved = [l["lsState"] == "1" for l in self.logic]
         self.start()
 
     def start(self):
-        """Power on: the saved buttons come back, everything else starts afresh."""
+        """Power on: the saved buttons and lasting sticky switches come back, the rest starts afresh."""
         for n, c in self.cfg.items():
             if c["type"] == "TOGGLE" or c["start"] == "START_OFF": self.on[n] = False
             elif c["start"] == "START_ON": self.on[n] = True
         self.down, self.before = set(), set()
         self.timer = [None] * len(self.logic)
-        self.sticky = [[False, False] for _ in self.logic]
+        self.sticky = [[l["lsPersist"] == "1" and s, False] for l, s in zip(self.logic, self.saved)]
         self.result = [False] * len(self.logic)
         self.wait(0.2)
 
@@ -65,7 +66,7 @@ class Buttons:
                             now = self.switch(v2 if state else v1)
                             if now and not last: state = not state
                             self.sticky[i] = [state, now]
-                        self.result[i] = state and self.switch(l["andsw"])
+                        self.result[i] = self.saved[i] = state and self.switch(l["andsw"])
                         continue
                     assert l["func"] == "FUNC_AND" and l["duration"] == "0", l
                     ok = self.switch(l["andsw"]) and self.switch(v1) and self.switch(v2)

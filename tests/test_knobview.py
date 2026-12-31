@@ -248,7 +248,15 @@ def test_power():
         b.press(name); assert b.sent() == power, (name, b.sent())
         b.wait(5); assert b.sent() == power
     b.press("SW6", seconds=3); assert b.sent() == P400
-    b.press("SW5", seconds=1.3); b.start(); assert b.sent() == P25, "never starts in Pit"
+    # A restart keeps Pit, again and again, until a power is chosen; that one is kept then
+    for name, power in every:
+        b.press("SW5", seconds=1.3)
+        for _ in range(3): b.start(); assert b.sent() == PIT; b.wait(5); assert b.sent() == PIT, "a restart keeps Pit"
+        b.press(name); assert b.sent() == power; b.start(); assert b.sent() == power
+    for seconds in (0.1, 0.5, 1, 5):   # every button seen pressed while starting in Pit: Pit or 25, never more
+        b.press("SW5", seconds=1.3); b.down = set(NAMES); b.start(); b.wait(seconds); b.down = set()
+        for _ in range(30): b.wait(0.1); assert b.sent() in (PIT, P25)
+    b.press("SW1"); b.start(); assert b.sent() == P25
     # While one button takes over from another, both can be on: never a third power
     for one, p1 in every:
         for two, p2 in every:

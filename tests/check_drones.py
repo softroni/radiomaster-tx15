@@ -73,7 +73,8 @@ def main():
             # also start that way, and keep the last power when the signal is lost in the air
             start = re.search(r"(?m)^set vtx_power = (\d+)", text)
             if not start or labels[int(start.group(1)) - 1] != "PIT":
-                diffs.append("the drone does not start in Pit")
+                diffs.append("the backup does not show Pit: either the drone does not start in Pit, or the radio "
+                             "was on (then it shows the power in use; make it again with the radio off)")
             if re.search(r"(?m)^rxfail 10 (?!h)", text):
                 diffs.append("losing the signal would change the video power")
         wanted = {"Rates": ("12", "rate profile"), "LEDs": ("30", "LED profile")}[names.S2.label]

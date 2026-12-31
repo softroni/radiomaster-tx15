@@ -36,8 +36,11 @@ full-screen layout from the screen settings.
 Video power is on SW1 to SW5: 25, 100, 200, 400 mW and Pit. The radio comes back with the last
 power chosen. With no button on it sends 25: that is also where a glitch in the radio's button
 chip ends (it can see every button pressed for a moment), and where a tap on Pit or a second
-press on the chosen power goes. Pit needs a one-second hold, ends when you choose a power, and
-is never on after a restart.
+press on the chosen power goes. Pit needs a one-second hold and ends when you choose a power. It
+also comes back after a restart, so look at the power before you fly.
+
+If the drone goes to another power by itself after connecting, look at VTX Administrator in the
+radio's ExpressLRS menu: with a band set there, the radio's module sends its own power.
 
 The drone starts in Pit and stays there until it hears the radio, so there is no video while it
 is on the computer. To see the picture there, for example to change the OSD, turn the radio on.
