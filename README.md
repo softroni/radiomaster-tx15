@@ -4,14 +4,30 @@ EdgeTX Lua for the RadioMaster TX15 / TX15 Max (480x320, EdgeTX 3.0).
 
 ## KnobView
 
-Full-screen widget showing what each knob and switch does and its current value.
+Full-screen widget with two views that swap when the drone arms.
 
-- Knob and switch roles are read live from the model's mixes and special functions.
-- A knob that caps a channel (such as a throttle limiter) shows the real cap.
-- A control that moves is highlighted for 1.5 seconds.
-- Names the radio cannot know, such as Betaflight modes, go in `WIDGETS/KnobView/config.lua`.
+- **Setup (disarmed):** drone and radio battery, what S1 and S2 do, every position of
+  every switch with the current one lit, video power.
+- **Flight (armed):** drone battery and temperature, flight time, link, radio battery,
+  knob values, video power. A flipped switch shows large for 1.5 seconds.
+- **Spoken:** low battery, land now, too hot, mode changes, each minute flown. SW6 reads
+  out the drone battery and flight time.
+
+Channels and the throttle cap are read live from the model's mixes. What each control does
+on the drone is named in `WIDGETS/KnobView/config.lua`, along with the warning limits.
+
+Drone battery, flight mode and temperature need `feature TELEMETRY` in Betaflight.
+Temperature is the flight controller's processor, requested every 3 seconds.
 
 Install: copy `WIDGETS/KnobView` to `/WIDGETS/` on the radio, then add it to a
 full-screen layout from the screen settings.
 
-Test: `python tests/test_knobview.py` (needs `lupa` and `pillow`).
+## Checks
+
+Both need `lupa`; the first also needs `pillow` and a copy of the radio's `MODELS` folder.
+
+- `python tests/test_knobview.py [MODELS folder]` runs the widget on a simulated radio.
+- `python tests/check_drones.py [folder]` lists where each drone's newest Betaflight
+  backup differs from the names on screen.
+
+Preview: `python3 preview/build.py`, then open `preview/index.html`.

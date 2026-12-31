@@ -1,0 +1,83 @@
+-- A stand-in for the EdgeTX 3.0 Lua API, shared by the tests and the preview.
+-- The host provides host_rect(x,y,w,h,rgb), host_text(x,y,s,px,align,rgb),
+-- host_width(s,px) and host_say(what).
+SIM = { heat = 43, asked = 0, replies = {}, t = 0, val = {}, sensor = {}, link = true, fm = "AIR*" }
+LCD_W, LCD_H = 480, 320
+SMLSIZE, MIDSIZE, DBLSIZE, XXLSIZE = 2, 3, 4, 5
+CENTER, RIGHT, CUSTOM_COLOR = 16, 32, 64
+UNIT_VOLTS, UNIT_CELSIUS, PREC1 = 1, 11, 32
+local PX = { [0] = 16, [2] = 13, [3] = 24, [4] = 32, [5] = 64 }
+local color = 0
+lcd = {
+  RGB = function(r, g, b) return r * 65536 + g * 256 + b end,
+  setColor = function(_, c) color = c end,
+  drawFilledRectangle = function(x, y, w, h) host_rect(x, y, w, h, color) end,
+  drawText = function(x, y, s, f)
+    host_text(x, y, tostring(s), PX[f % 16], (f // 16) % 4, color)
+  end,
+  sizeText = function(s, f) return math.floor(host_width(s, PX[f % 16])), PX[f % 16] end,
+}
+function playFile(f) host_say(f) end
+function playNumber(n, unit)
+  host_say(unit == UNIT_CELSIUS and n .. " degrees" or string.format("%.1f volts", n / 10))
+end
+-- Betaflight's MSP_STATUS_EX reply, laid out as in msp.c (4.5.3 and later)
+function crossfireTelemetryPush(kind, f)
+  assert(kind == 0x7A and f[5] == 150 and f[4] == 0, "only a status request is allowed")
+  SIM.asked = SIM.asked + 1
+  if not SIM.heat then return true end
+  local extra = SIM.flagBytes or 1
+  local p = { 125,0, 0,0, 33,0, 0,0,0,0, 0, 51,0, 4, 0, extra }
+  for _ = 1, extra do p[#p + 1] = 0 end
+  for _, b in ipairs { 29, 0,0,0,0, 0, SIM.heat % 256, SIM.heat // 256, 4 } do p[#p + 1] = b end
+  local r = { 0xEA, 0xC8, 0x30 + SIM.asked % 16, #p, 150 }
+  for _, b in ipairs(p) do r[#r + 1] = b end
+  SIM.replies[#SIM.replies + 1] = r
+  return true
+end
+function crossfireTelemetryPop()
+  local r = table.remove(SIM.replies, 1)
+  if r then return 0x7B, r end
+end
+function playDuration(s)
+  local m = s // 60
+  host_say((m > 0 and m .. (m == 1 and " minute " or " minutes ") or "")
+           .. ((s % 60 > 0 or m == 0) and s % 60 .. " seconds" or ""))
+end
+local SRC = { s1 = 100, s2 = 101 }
+for i, n in ipairs { "SA","SB","SC","SD","SE","SF","SW1","SW2","SW3","SW4","SW5","SW6" } do
+  SRC[n] = 199 + i
+end
+local function srcId(raw)
+  if raw == "P1" then return SRC.s1 elseif raw == "P2" then return SRC.s2 end
+  local input = string.match(raw, "^I(%d+)$")
+  return input and 1 + tonumber(input) or SRC[raw] or 300
+end
+function SIM.set(name, v) SIM.val[SRC[name]] = v end
+function getTime() return SIM.t end
+function getRSSI() return SIM.link and 90 or 0 end
+function getFieldInfo(n) if SRC[n] then return { id = SRC[n], name = n } end end
+function getValue(id)
+  if id == "FM" then return SIM.fm or 0 end   -- EdgeTX gives 0 for an unknown sensor
+  if type(id) == "string" then return SIM.sensor[id] or 0 end
+  return SIM.val[id] or -1024
+end
+function getSwitchInfo(id)
+  local s = SIM.model.switches[id - 199]
+  return s and { type = s.type, name = s.name, isCustomisableSwitch = id > 205 }
+end
+model = {
+  getInfo = function() return { name = SIM.model.name } end,
+  getMixesCount = function(ch) return #(SIM.model.mixes[ch + 1] or {}) end,
+  getMix = function(ch, i)
+    local m = SIM.model.mixes[ch + 1][i + 1]
+    return { source = srcId(m.src), weight = m.weight, offset = m.offset,
+             multiplex = m.mltpx, switch = 0, curveValue = 0 }
+  end,
+}
+function loadScript() return CONFIG_CHUNK end
+-- What the radio's SW buttons will be once the design is installed
+function SIM.plan(m)
+  for i = 1, 6 do m.switches[6 + i].type = i < 6 and 2 or 1 end
+  return m
+end

@@ -1,0 +1,22 @@
+"""Build preview/index.html from the real widget files: python preview/build.py"""
+import glob, json, pathlib, re, sys
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from models import to_lua
+
+folder = sorted(glob.glob(str(ROOT / "backup/TX15MAX-*/MODELS")))[-1]
+models = [to_lua(f"{folder}/model{i}.yml") for i in (1, 2)]
+names = [re.match(r'\{name="([^"]*)"', m).group(1) for m in models]
+page = (ROOT / "preview/template.html").read_text()
+for key, value in {
+    "/*SIM*/": (ROOT / "tests/sim.lua").read_text(),
+    "/*CONFIG*/": (ROOT / "WIDGETS/KnobView/config.lua").read_text(),
+    "/*MAIN*/": (ROOT / "WIDGETS/KnobView/main.lua").read_text(),
+    "/*MODELS*/": "{" + ",\n".join(models) + "}",
+    "/*NAMES*/[]": json.dumps(names),
+}.items():
+    assert page.count(key) == 1, key
+    assert "</script" not in value
+    page = page.replace(key, value)
+(ROOT / "preview/index.html").write_text(page)
+print("built", len(page), "bytes for", names)

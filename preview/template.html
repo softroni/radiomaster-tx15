@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KnobView preview</title>
+<meta name="claude:search" content="Interactive preview of KnobView, a full-screen EdgeTX widget for the RadioMaster TX15. Flip switches, turn knobs and change battery, temperature and link to see the setup view on the ground and the flight view in the air, with the spoken alerts written out. A graphite radio on a coral background; a transmitter simulator or widget mock-up.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+<style>
+:root{--bg:#f26b4e;--ink:#1c1110;--body:#25282d;--key:#3a3f47;--lit:#5dcaa5;--on:#04281f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);color-scheme:light;font:16px/1.5 Roboto,Helvetica,Arial,sans-serif;overflow-x:clip}
+main{max-width:860px;margin:auto;padding:24px 16px 56px}
+h1{font-size:34px;line-height:1.05;margin:0 0 6px}h2{font-size:22px;line-height:1.1;margin:30px 0 10px}
+p{margin:0 0 14px;max-width:66ch}
+button,select,input{font:inherit}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.radio{background:var(--body);color:#fff;border-radius:34px;padding:18px;box-shadow:0 14px 0 #a83e27,inset 0 2px 0 #4a5059;margin-top:16px}
+canvas{display:block;width:calc(100% - 16px);max-width:640px;margin:14px auto 0;aspect-ratio:3/2;border-radius:6px;background:#000;border:8px solid #0c0d0f;box-sizing:content-box}
+#say{min-height:26px;margin:8px auto 12px;text-align:center;max-width:none;color:#cfe9df}
+.knobs{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.knobs label{display:grid;grid-template-columns:52px 1fr;column-gap:12px;align-items:center;font-weight:700}
+.dial{grid-row:span 2;width:52px;height:52px;border-radius:50%;background:var(--key);box-shadow:0 4px 0 #111,inset 0 2px 0 #5b626d;position:relative}
+.dial::after{content:"";position:absolute;left:24px;top:5px;width:4px;height:16px;border-radius:2px;background:var(--lit)}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--lit)}
+.radio button{min-height:44px;border:0;background:var(--key);color:#fff;font-size:14px;border-radius:6px;cursor:pointer;padding:0 4px}
+.radio button[aria-pressed=true]{background:var(--lit);color:var(--on);font-weight:700}
+#sw{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+#sw button{display:block;width:100%;margin-top:3px}
+#keys{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:14px}
+fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:auto}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:30px}
+.row button,select{min-height:44px;border:0;border-radius:8px;padding:0 14px;background:var(--ink);color:#fff;cursor:pointer}
+.row label{display:flex;gap:8px;align-items:center;margin-left:auto}
+.live{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px}
+.live label{display:grid;grid-template-columns:1fr auto;font-weight:500}.live input{grid-column:span 2;accent-color:var(--ink)}
+#err{white-space:pre-wrap;font-weight:700}
+@media(max-width:520px){.radio{border-radius:22px;padding:12px}#sw,#keys{grid-template-columns:repeat(3,1fr)}.knobs,.live{grid-template-columns:1fr}.row label{margin-left:0}}
+</style></head><body><main>
+<h1>KnobView</h1>
+<p>Flip SE down to arm and the screen changes to the flight view. This is the widget's real code showing the planned setup; neither drone nor the radio has it yet.</p>
+<div class="radio">
+ <div class="knobs">
+  <label for="s1"><i class="dial" id="d1"></i>S1<input type="range" id="s1" min="-1024" max="1024" value="430"></label>
+  <label for="s2"><i class="dial" id="d2"></i>S2<input type="range" id="s2" min="-1024" max="1024" value="0"></label>
+ </div>
+ <canvas id="lcd" width="960" height="640" role="img" aria-label="Simulated radio screen"></canvas>
+ <p id="say" aria-live="polite">Spoken alerts appear here</p>
+ <div id="sw"></div>
+ <div id="keys"></div>
+</div>
+<p id="err" role="alert"></p>
+<div class="row" id="try">
+ <button id="t-ready">On the ground</button><button id="t-fly">In flight</button><button id="t-low">Battery low</button><button id="t-hot">Too hot</button><button id="t-lost">Link lost</button>
+ <label for="model">Model <select id="model"></select></label>
+</div>
+<h2>Change what the drone reports</h2>
+<div class="live">
+ <label for="volts">Drone battery<output id="o-volts"></output><input type="range" id="volts" min="3.2" max="4.35" step="0.01" value="4.28"></label>
+ <label for="temp">Drone temperature<output id="o-temp"></output><input type="range" id="temp" min="20" max="95" value="43"></label>
+ <label for="lq">Link quality<output id="o-lq"></output><input type="range" id="lq" min="0" max="100" value="98"></label>
+ <label for="tx">Radio battery<output id="o-tx"></output><input type="range" id="tx" min="6.4" max="8.4" step="0.1" value="7.9"></label>
+</div>
+</main>
+<script type="text/plain" id="lua-sim">/*SIM*/</script>
+<script type="text/plain" id="lua-config">/*CONFIG*/</script>
+<script type="text/plain" id="lua-main">/*MAIN*/</script>
+<script type="text/plain" id="lua-models">/*MODELS*/</script>
+<script src="https://cdn.jsdelivr.net/npm/fengari-web@0.1.4/dist/fengari-web.js"></script>
+<script>{
+const $=i=>document.getElementById(i),src=i=>$('lua-'+i).textContent
+const g=$('lcd').getContext('2d');g.scale(2,2)
+const css=c=>'#'+c.toString(16).padStart(6,'0')
+const font=px=>(px>20?500:400)+' '+px+'px Roboto,Arial,sans-serif'
+window.host_rect=(x,y,w,h,c)=>{g.fillStyle=css(c);g.fillRect(x,y,w,h)}
+window.host_width=(s,px)=>{g.font=font(px);return g.measureText(s).width}
+window.host_text=(x,y,s,px,a,c)=>{g.font=font(px);g.textAlign=a==1?'center':a==2?'right':'left';g.textBaseline='top';g.fillStyle=css(c);g.fillText(s,x,y+px*.12)}
+// What each file on the radio says, from EdgeTX's own voice list
+const VOICE={'angmod.wav':'angle mode','fm-hor.wav':'flight mode horizon','airmod.wav':'air mode','turton.wav':'turtle mode on','rates1.wav':'rate profile 1','rates2.wav':'rate profile 2','rates3.wav':'rate profile 3','lowbat.wav':'low battery','danger.wav':'danger'}
+let said=[],saidAt=0
+window.host_say=s=>{const now=performance.now();if(now-saidAt>1500)said=[];saidAt=now;said.push(VOICE[s]||s);$('say').textContent='Radio says: “'+said.join(', ')+'”'}
+const lua=s=>fengari.load(s)()
+const SW=['SA','SB','SC','SD','SE','SF'],P=['Up','Mid','Down'],V=[-1024,0,1024],KEYS=['Pit','25','100','200','400']
+const pos={SA:0,SB:0,SC:0,SD:0,SE:0,SF:0}
+let key=1,link=true,ok=false
+const fail=e=>{$('err').textContent='The preview stopped: '+(e&&e.message||e)}
+const safe=f=>(...a)=>{try{return f(...a)}catch(e){ok=false;fail(e)}}
+const set=(n,v)=>lua(`SIM.set("${n}",${v})`)
+const draw=()=>{
+ $('sw').innerHTML=SW.map(s=>`<fieldset><legend>${s}</legend>${P.map((p,i)=>(s=='SE'||s=='SF')&&i==1?'':`<button id="${s}-${i}" data-s="${s}" data-p="${i}" aria-pressed="${pos[s]==i}">${s=='SF'?(i?'Hold':'Off'):p}</button>`).join('')}</fieldset>`).join('')
+ $('keys').innerHTML=KEYS.map((k,i)=>`<button id="k-${i}" data-k="${i}" aria-pressed="${key==i}">SW${i+1} ${k}</button>`).join('')+'<button id="talk">SW6 Speak</button>'}
+const state=()=>{
+ for(const k of[1,2]){const v=+$('s'+k).value;set('s'+k,v);$('d'+k).style.transform=`rotate(${v/1024*140}deg)`}
+ for(const s of SW)set(s,V[pos[s]])
+ KEYS.forEach((_,i)=>set('SW'+(i+1),i==key?1024:-1024))
+ const v=+$('volts').value,t=+$('temp').value,q=+$('lq').value,x=+$('tx').value
+ $('o-volts').textContent=v.toFixed(2)+' V';$('o-temp').textContent=t+' °C';$('o-lq').textContent=q+'%';$('o-tx').textContent=x.toFixed(1)+' V'
+ lua(`SIM.link=${link};SIM.heat=${link?t:'nil'};SIM.fm="${['ANGL','HOR','AIR'][pos.SA]+(pos.SE==2?'':'*')}"
+ SIM.sensor.RxBt=${v};SIM.sensor.RQly=${q};SIM.sensor["tx-voltage"]=${x}`)}
+const boot=()=>{state();lua(`SIM.model=SIM.plan(MODELS[${+$('model').value}]);ctx=W.create({x=0,y=0,w=480,h=320},{});for i=1,30 do W.refresh(ctx) end`)}
+const scene=(o={})=>{Object.assign(pos,{SA:0,SB:0,SC:0,SD:0,SE:0,SF:0},o.pos);link=o.link!==false;key=o.key??1
+ $('volts').value=o.volts??4.28;$('temp').value=o.temp??43;$('lq').value=o.lq??98;draw();state()}
+const fly={SE:2}
+const SCENES={'t-ready':{},'t-fly':{pos:fly,volts:3.86,key:2,temp:51},'t-low':{pos:fly,volts:3.4,key:2,temp:58,lq:84},'t-hot':{volts:3.95,temp:83,key:4},'t-lost':{pos:fly,volts:3.8,link:false}}
+$('try').addEventListener('click',safe(e=>{const s=SCENES[e.target.id];if(!s)return
+ if(e.target.id=='t-lost'&&pos.SE!=2){scene(SCENES['t-fly']);lua('for i=1,3 do SIM.t=SIM.t+5 W.refresh(ctx) end')}
+ scene(s)}))
+$('sw').addEventListener('click',safe(e=>{const b=e.target.closest('button');if(!b)return;pos[b.dataset.s]=+b.dataset.p;draw();$(b.id).focus();state()}))
+$('keys').addEventListener('click',safe(e=>{const b=e.target.closest('button');if(!b)return
+ if(b.id=='talk'){set('SW6',1024);lua('W.refresh(ctx)');set('SW6',-1024);return}
+ key=+b.dataset.k;draw();$(b.id).focus();state()}))
+for(const i of['s1','s2','volts','temp','lq','tx'])$(i).addEventListener('input',safe(state))
+$('model').addEventListener('change',safe(boot))
+const start=safe(()=>{
+ lua('local js=require "js";local G=js.global;host_rect=function(...) G:host_rect(...) end;host_text=function(...) G:host_text(...) end;host_width=function(...) return G:host_width(...) end;host_say=function(...) G:host_say(...) end')
+ lua(src('sim'));lua('CONFIG_CHUNK=function() '+src('config')+'\nend');lua('MODELS='+src('models'));lua('W=(function() '+src('main')+'\nend)()')
+ $('model').innerHTML=/*NAMES*/[].map((n,i)=>`<option value="${i+1}">${n}</option>`).join('');$('model').value=2
+ draw();lua('SIM.model=SIM.plan(MODELS[2])');boot();ok=true
+ let last=0;const tick=now=>{if(ok&&now-last>50){lua(`SIM.t=SIM.t+${Math.min(50,Math.round((now-last)/10))}`);last=now;safe(()=>lua('W.refresh(ctx)'))()}requestAnimationFrame(tick)};requestAnimationFrame(tick)})
+Promise.all([document.fonts.load('16px Roboto'),document.fonts.load('500 24px Roboto')]).catch(()=>{}).then(()=>window.fengari?start():fail('the Lua engine did not load'))
+}</script></body></html>

@@ -1,26 +1,44 @@
--- KnobView names. Edit this file to say what YOUR switches do.
+-- KnobView names and limits. Edit this file to say what YOUR controls do.
 --
--- The radio knows its own mixes and special functions, so KnobView reads those
--- by itself. It cannot know what Betaflight does with a channel: name that here.
+-- The radio cannot see Betaflight's Modes tab, so the names live here. They must
+-- match the drone: run tests/check_drones.py after changing either side.
 --
--- Switch: { up = "...", mid = "...", down = "..." }  (about 9 letters each)
--- Knob:   { label = "...", unit = "percent" }        (0-100% instead of -100..100)
--- Anything left out is filled in from the model, or shows as "-".
+-- Switch: { up = "...", mid = "...", down = "..." }  (about 10 letters each)
+-- Knob:   { label = "...", steps = { low, middle, high } }
+-- video:  names for the buttons SW1 to SW5, shown only when all five are set up.
+-- A switch with no names shows "?" if it is sent to the drone, "-" if not.
+
+local whoop = {
+  SA = { up = "Angle",  mid = "Horizon",    down = "Air" },
+  SB = { up = "Off",    mid = "Flight log", down = "Turtle" },
+  SC = { up = "Normal", mid = "Headfree",   down = "Set front" },
+  SD = { up = "Off",    mid = "Clean view", down = "Trainer" },
+  SE = { up = "Safe",   down = "Armed" },
+  SF = { up = "Off",    down = "Beeper" },
+  S2 = { label = "Rates", steps = { "Soft", "Normal", "Fast" } },
+  video = { "Pit", "25", "100", "200", "400" },
+}
 
 return {
-  -- Used for every model
-  default = {
-    SE = { up = "SAFE", down = "ARMED" },
-    SF = { down = "Set tilt" },
-    -- S2 drives the backlight through the radio's GLOBAL functions, which Lua
-    -- cannot read. SE down sets the backlight to minimum; holding SF restores S2.
-    S2 = { label = "SCREEN BRIGHT", unit = "percent",
-           off = { switch = "SE", pos = "down", unless = "SF",
-                   text = "Off while armed" } },
+  -- By exact model name
+  models = {
+    ["Meteor 75"] = whoop,
+    ["Air 65 II"] = whoop,
   },
 
-  -- Per model, by exact model name. Example:
-  --   ["Air 65 II"] = { SA = { up = "Acro", mid = "Angle", down = "Horizon" } },
-  models = {
+  resting = { Off = true, Normal = true, Safe = true },  -- not listed in flight
+  caution = { Turtle = true },                           -- amber when selected
+
+  -- Volts. Same limits as the WhoopHUD widget.
+  drone = { full = 4.35, low = 3.45, land = 3.35 },      -- 1S LiHV
+  radio = { cells = 2, low = 7.10, land = 6.80 },        -- 2S Li-ion
+  link  = { low = 60, land = 30 },                       -- link quality, %
+  heat  = { warm = 70, hot = 80 },                       -- drone processor, Celsius
+
+  -- Spoken when a control moves there. Files in /SOUNDS/en/ on the radio.
+  voice = {
+    Angle = "angmod.wav", Horizon = "fm-hor.wav", Air = "airmod.wav",
+    Turtle = "turton.wav",
+    Soft = "rates1.wav", ["S2 Normal"] = "rates2.wav", Fast = "rates3.wav",
   },
 }
