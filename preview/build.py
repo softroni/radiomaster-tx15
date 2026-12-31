@@ -1,10 +1,10 @@
-"""Build preview/index.html from the real widget files: python preview/build.py"""
+"""Build preview/index.html from the real widget files: python preview/build.py [MODELS dir]"""
 import glob, json, pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 from models import to_lua
 
-folder = sorted(glob.glob(str(ROOT / "backup/TX15MAX-*/MODELS")))[-1]
+folder = sys.argv[1] if len(sys.argv) > 1 else sorted(glob.glob(str(ROOT / "backup/TX15MAX-*/MODELS")))[-1]
 models = [to_lua(f"{folder}/model{i}.yml") for i in (1, 2)]
 names = [re.match(r'\{name="([^"]*)"', m).group(1) for m in models]
 page = (ROOT / "preview/template.html").read_text()

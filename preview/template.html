@@ -25,18 +25,19 @@ input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--lit)}
 .radio button[aria-pressed=true]{background:var(--lit);color:var(--on);font-weight:700}
 #sw{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
 #sw button{display:block;width:100%;margin-top:3px}
-#keys{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:14px}
+#keys[hidden]{display:none}#keys:not([hidden]){display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:14px}
 fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:auto}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:30px}
 .row button,select{min-height:44px;border:0;border-radius:8px;padding:0 14px;background:var(--ink);color:#fff;cursor:pointer}
 .row label{display:flex;gap:8px;align-items:center;margin-left:auto}
+.row .tick{margin-left:0;min-height:44px;cursor:pointer}.tick input{width:22px;height:22px;accent-color:var(--ink)}
 .live{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px}
 .live label{display:grid;grid-template-columns:1fr auto;font-weight:500}.live input{grid-column:span 2;accent-color:var(--ink)}
 #err{white-space:pre-wrap;font-weight:700}
 @media(max-width:520px){.radio{border-radius:22px;padding:12px}#sw,#keys{grid-template-columns:repeat(3,1fr)}.knobs,.live{grid-template-columns:1fr}.row label{margin-left:0}}
 </style></head><body><main>
 <h1>KnobView</h1>
-<p>Flip SE down to arm and the screen changes to the flight view. This is the widget's real code showing the planned setup; neither drone nor the radio has it yet.</p>
+<p>Flip SE down to arm and watch the drone take off into the flight view. This is the widget's real code with your radio's own models. The Meteor 75 shows what it does today, until it gets the same setup as the Air 65 II.</p>
 <div class="radio">
  <div class="knobs">
   <label for="s1"><i class="dial" id="d1"></i>S1<input type="range" id="s1" min="-1024" max="1024" value="430"></label>
@@ -51,6 +52,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
 <div class="row" id="try">
  <button id="t-ready">On the ground</button><button id="t-fly">In flight</button><button id="t-low">Battery low</button><button id="t-hot">Too hot</button><button id="t-lost">Link lost</button>
  <label for="model">Model <select id="model"></select></label>
+ <label for="move" class="tick"><input type="checkbox" id="move" checked>Animation</label>
 </div>
 <h2>Change what the drone reports</h2>
 <div class="live">
@@ -71,6 +73,8 @@ const g=$('lcd').getContext('2d');g.scale(2,2)
 const css=c=>'#'+c.toString(16).padStart(6,'0')
 const font=px=>(px>20?500:400)+' '+px+'px Roboto,Arial,sans-serif'
 window.host_rect=(x,y,w,h,c)=>{g.fillStyle=css(c);g.fillRect(x,y,w,h)}
+window.host_circle=(x,y,r,c)=>{g.strokeStyle=css(c);g.lineWidth=1;g.beginPath();g.arc(x,y,r,0,7);g.stroke()}
+window.host_line=(a,b,c,d,k)=>{g.strokeStyle=css(k);g.lineWidth=1;g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()}
 window.host_width=(s,px)=>{g.font=font(px);return g.measureText(s).width}
 window.host_text=(x,y,s,px,a,c)=>{g.font=font(px);g.textAlign=a==1?'center':a==2?'right':'left';g.textBaseline='top';g.fillStyle=css(c);g.fillText(s,x,y+px*.12)}
 // What each file on the radio says, from EdgeTX's own voice list
@@ -95,13 +99,14 @@ const state=()=>{
  $('o-volts').textContent=v.toFixed(2)+' V';$('o-temp').textContent=t+' °C';$('o-lq').textContent=q+'%';$('o-tx').textContent=x.toFixed(1)+' V'
  lua(`SIM.link=${link};SIM.heat=${link?t:'nil'};SIM.fm="${['ANGL','HOR','AIR'][pos.SA]+(pos.SE==2?'':'*')}"
  SIM.sensor.RxBt=${v};SIM.sensor.RQly=${q};SIM.sensor["tx-voltage"]=${x}`)}
-const boot=()=>{state();lua(`SIM.model=SIM.plan(MODELS[${+$('model').value}]);ctx=W.create({x=0,y=0,w=480,h=320},{});for i=1,30 do W.refresh(ctx) end`)}
+const motion=()=>lua(`ctx.cfg.animate=${$('move').checked}`)
+const boot=()=>{state();$('keys').hidden=$('model').value==1;lua(`SIM.model=MODELS[${+$('model').value}];ctx=W.create({x=0,y=0,w=480,h=320},{});for i=1,10 do W.refresh(ctx) end`);motion()}
 const scene=(o={})=>{Object.assign(pos,{SA:0,SB:0,SC:0,SD:0,SE:0,SF:0},o.pos);link=o.link!==false;key=o.key??1
  $('volts').value=o.volts??4.28;$('temp').value=o.temp??43;$('lq').value=o.lq??98;draw();state()}
 const fly={SE:2}
-const SCENES={'t-ready':{},'t-fly':{pos:fly,volts:3.86,key:2,temp:51},'t-low':{pos:fly,volts:3.4,key:2,temp:58,lq:84},'t-hot':{volts:3.95,temp:83,key:4},'t-lost':{pos:fly,volts:3.8,link:false}}
+const SCENES={'t-ready':{},'t-fly':{pos:fly,volts:3.86,temp:51},'t-low':{pos:fly,volts:3.4,key:2,temp:58,lq:84},'t-hot':{volts:3.95,temp:83,key:4},'t-lost':{pos:fly,volts:3.8,link:false}}
 $('try').addEventListener('click',safe(e=>{const s=SCENES[e.target.id];if(!s)return
- if(e.target.id=='t-lost'&&pos.SE!=2){scene(SCENES['t-fly']);lua('for i=1,3 do SIM.t=SIM.t+5 W.refresh(ctx) end')}
+ if(e.target.id=='t-lost'&&pos.SE!=2){scene(SCENES['t-fly']);lua('for i=1,40 do SIM.t=SIM.t+5 W.refresh(ctx) end')}
  scene(s)}))
 $('sw').addEventListener('click',safe(e=>{const b=e.target.closest('button');if(!b)return;pos[b.dataset.s]=+b.dataset.p;draw();$(b.id).focus();state()}))
 $('keys').addEventListener('click',safe(e=>{const b=e.target.closest('button');if(!b)return
@@ -109,11 +114,13 @@ $('keys').addEventListener('click',safe(e=>{const b=e.target.closest('button');i
  key=+b.dataset.k;draw();$(b.id).focus();state()}))
 for(const i of['s1','s2','volts','temp','lq','tx'])$(i).addEventListener('input',safe(state))
 $('model').addEventListener('change',safe(boot))
+$('move').checked=!matchMedia('(prefers-reduced-motion: reduce)').matches
+$('move').addEventListener('change',safe(motion))
 const start=safe(()=>{
- lua('local js=require "js";local G=js.global;host_rect=function(...) G:host_rect(...) end;host_text=function(...) G:host_text(...) end;host_width=function(...) return G:host_width(...) end;host_say=function(...) G:host_say(...) end')
+ lua('local js=require "js";local G=js.global;host_rect=function(...) G:host_rect(...) end;host_text=function(...) G:host_text(...) end;host_width=function(...) return G:host_width(...) end;host_circle=function(...) G:host_circle(...) end;host_line=function(...) G:host_line(...) end;host_say=function(...) G:host_say(...) end')
  lua(src('sim'));lua('CONFIG_CHUNK=function() '+src('config')+'\nend');lua('MODELS='+src('models'));lua('W=(function() '+src('main')+'\nend)()')
  $('model').innerHTML=/*NAMES*/[].map((n,i)=>`<option value="${i+1}">${n}</option>`).join('');$('model').value=2
- draw();lua('SIM.model=SIM.plan(MODELS[2])');boot();ok=true
+ draw();boot();ok=true
  let last=0;const tick=now=>{if(ok&&now-last>50){lua(`SIM.t=SIM.t+${Math.min(50,Math.round((now-last)/10))}`);last=now;safe(()=>lua('W.refresh(ctx)'))()}requestAnimationFrame(tick)};requestAnimationFrame(tick)})
 Promise.all([document.fonts.load('16px Roboto'),document.fonts.load('500 24px Roboto')]).catch(()=>{}).then(()=>window.fengari?start():fail('the Lua engine did not load'))
 }</script></body></html>

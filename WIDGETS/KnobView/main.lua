@@ -22,6 +22,8 @@ local PER_FRAME = 4      -- channels scanned per frame
 local RESCAN    = 500    -- 5 s, in 10 ms ticks
 local HOT       = 150    -- show a moved control large for 1.5 s
 local REPEAT    = 1000   -- repeat the "land now" warning every 10 s
+local SWAP      = 80     -- take-off and landing, 0.8 s
+local EDGE      = 15     -- opening and closing of the "moved" banner
 local MIN_FLIGHT = 5     -- seconds; shorter is not a flight
 local ASK       = 300    -- ask the drone for its temperature every 3 s
 local STALE     = 1500   -- and forget the last answer after 15 s
@@ -57,6 +59,18 @@ local function text(x, y, s, f, c)
   lcd.drawText(x, y, s, f + CUSTOM_COLOR)
 end
 local function round(v) return math.floor(v + 0.5) end
+
+-- Panel colour, 0 to 28% of the way towards a warning colour
+local SHADES = 8
+local function shades(r, g, b)
+  local s = {}
+  for i = 0, SHADES do
+    local k = 0.28 * i / SHADES
+    s[i] = lcd.RGB(round(26 + (r - 26) * k), round(32 + (g - 32) * k), round(41 + (b - 41) * k))
+  end
+  return s
+end
+local GLOW = { [AMBER] = shades(250, 190, 80), [RED] = shades(245, 115, 110) }
 local function clamp(v) return math.max(0, math.min(100, v)) end
 local function clock(s) return string.format("%d:%02d", math.floor(s / 60), math.floor(s % 60)) end
 
@@ -134,18 +148,42 @@ local function nameOf(w, name, pos)
   return w.map.channel[w.ids[name]] and "?" or "-"
 end
 
+-- Slides a drawn position to its target in about 0.2 s. Only shapes move: numbers
+-- always show the exact value. `from` is where it starts the first time.
+local function glide(w, key, target, from)
+  local at = w.at[key] or from
+  if not at or not w.cfg.animate then at = target end
+  at = target + (at - target) * w.decay
+  if math.abs(at - target) < 0.02 then at = target end
+  w.at[key] = at
+  return at
+end
+
+-- A panel that needs attention breathes, about once a second. It never flashes.
+local function alive(w, c)
+  local s = w.cfg.animate and GLOW[c]
+  if not s then return PANEL end
+  local wave = 0.5 - 0.5 * math.cos(getTime() * 6.283 / (c == RED and 90 or 140))
+  return s[round(wave * SHADES)]
+end
+
 local function speak(w, key)
   local file = w.cfg.voice and w.cfg.voice[key]
   if file then playFile(file) end
 end
 
 -- Remember a control's value; when it changes, highlight it and say it.
-local function watch(w, name, value, label)
+local function watch(w, name, value, label, quiet)
   local last = w.last[name]
   w.last[name] = value
   if last == nil or last == value then return end
-  w.hot[name] = getTime()
-  w.pop = { name = name, label = label, t = getTime() }
+  local now = getTime()
+  w.hot[name] = now
+  if not quiet then
+    -- Already open: change the words without opening it again
+    local open = w.pop and now - w.pop.t < HOT - EDGE
+    w.pop = { name = name, label = label, t = open and now - EDGE or now }
+  end
   speak(w, w.cfg.voice and w.cfg.voice[name .. " " .. label] and (name .. " " .. label) or label)
 end
 local function isHot(w, name)
@@ -249,6 +287,7 @@ local function readState(w)
   elseif w.flying and not flying and w.secs >= MIN_FLIGHT then
     w.lastFlight = w.secs
   end
+  if flying ~= w.flying then w.swap = now end
   w.flying = flying
   if flying then w.secs = (now - w.start) / 100 end
 
@@ -277,11 +316,14 @@ local function readState(w)
     d.hcolor = (not d.linked and DIM) or (d.heat >= c.heat.hot and RED) or (d.heat >= c.heat.warm and AMBER) or DIM
   end
 
+  -- What the drone's panel should warn about: its battery first, then its heat
+  d.alarm = GLOW[d.vcolor or 0] and d.vcolor or d.hcolor
+
   d.extras = {}
   for _, s in ipairs(w.switches) do
     local pos  = posOf(w.ids[s])
     local name = nameOf(w, s, pos)
-    watch(w, s, pos, name)
+    watch(w, s, pos, name, s == "SE")   -- arming has its own animation
     if s ~= "SA" and s ~= "SE" and w.names[s] and not c.resting[name] then
       d.extras[#d.extras + 1] = name
       if c.caution[name] then d.caution = true end
@@ -335,6 +377,24 @@ local function meter(x, y, w, h, pct, c)
   if pct > 0 then fill(x, y, math.max(2, round(w * pct / 100)), h, c) end
 end
 
+-- The drone from above: four ducts round a body, blades turned by `turn`
+local function drawWhoop(cx, cy, s, turn, c)
+  local d, r, b = round(s * 0.55), round(s * 0.42), round(s * 0.2)
+  lcd.setColor(CUSTOM_COLOR, c)
+  for i = 0, 3 do
+    local x, y = cx + (i % 2 == 0 and -d or d), cy + (i < 2 and -d or d)
+    local a    = ((i == 0 or i == 3) and turn or -turn) + i
+    local bx, by = round(math.cos(a) * (r - 1)), round(math.sin(a) * (r - 1))
+    lcd.drawCircle(x, y, r, CUSTOM_COLOR)
+    if r > 10 then lcd.drawCircle(x, y, r - 1, CUSTOM_COLOR) end
+    lcd.drawLine(x - bx, y - by, x + bx, y + by, SOLID, CUSTOM_COLOR)
+  end
+  lcd.drawFilledRectangle(cx - b, cy - b - 1, 2 * b, 2 * b + 2, CUSTOM_COLOR)
+end
+local function bladeAngle(w, moving)
+  return moving and w.cfg.animate and getTime() * 0.17 or 0.6
+end
+
 local function pill(right, y, s, c)
   local w = lcd.sizeText(s, 0) + 20
   panel(right - w, y, w, 24, c)
@@ -344,13 +404,13 @@ end
 local function heatText(d) return d.heat .. "°C" end
 local function voltText(v) return v and string.format("%.2f", v) or "--" end
 
-local function drawBattery(x, y, w, label, volts, digits, pct, c)
-  panel(x, y, w, 54, PANEL)
+local function drawBattery(x, y, w, label, volts, digits, bar, c, back, exact)
+  panel(x, y, w, 54, back)
   text(x + 10, y + 5, label, SMLSIZE, DIM)
-  text(x + 10, y + 23, volts and round(pct) .. "%" or "No data", SMLSIZE, DIM)
+  text(x + 10, y + 23, volts and round(exact) .. "%" or "No data", SMLSIZE, DIM)
   text(x + w - 10, y + 8, volts and string.format(digits, volts) .. " V" or "--",
        MIDSIZE + RIGHT, (c == ON or not volts) and TEXT or c)
-  meter(x + 10, y + 43, w - 20, 5, volts and pct or 0, c or TRACK)
+  meter(x + 10, y + 43, w - 20, 5, bar, c or TRACK)
 end
 
 local function drawKnobCard(w, r, x, y, cw)
@@ -362,11 +422,11 @@ local function drawKnobCard(w, r, x, y, cw)
   local bw = cw - 20
   if r.step then
     local sw = math.floor((bw - 8) / 3)
-    for i = 1, 3 do
-      fill(x + 10 + (i - 1) * (sw + 4), y + 38, sw, 5, i == r.step and (hot and AMBER or ON) or TRACK)
-    end
+    for i = 0, 2 do fill(x + 10 + i * (sw + 4), y + 38, sw, 5, TRACK) end
+    local at = glide(w, r.name, r.step) - 1
+    fill(x + 10 + round(at * (sw + 4)), y + 38, sw, 5, hot and AMBER or ON)
   else
-    meter(x + 10, y + 38, bw, 5, r.pct, hot and AMBER or ON)
+    meter(x + 10, y + 38, bw, 5, glide(w, r.name, r.pct, 0), hot and AMBER or ON)
   end
 end
 
@@ -377,13 +437,14 @@ local function drawSwitch(w, name, x, y, cw, h)
   local now   = posOf(w.ids[name])
   local list  = w.types[name] == SW_3POS and { 1, 2, 3 } or { 1, 3 }
   local rh    = math.floor((h - 28) / #list)
+  local row   = 1
+  for i, pos in ipairs(list) do if pos == now then row = i end end
+  local at    = glide(w, name, row)
+  local c     = (isHot(w, name) or w.cfg.caution[nameOf(w, name, now)]) and AMBER or ON
+  panel(x + 4, y + 25 + round((at - 1) * rh), cw - 8, rh - 2, c)
   for i, pos in ipairs(list) do
-    local label, ry = nameOf(w, name, pos), y + 25 + (i - 1) * rh
-    if pos == now then
-      local c = (isHot(w, name) or w.cfg.caution[label]) and AMBER or ON
-      panel(x + 4, ry, cw - 8, rh - 2, c)
-    end
-    text(mid, ry + math.floor((rh - 18) / 2), label, SMLSIZE + CENTER, pos == now and ONTEXT or DIM)
+    text(mid, y + 25 + (i - 1) * rh + math.floor((rh - 18) / 2), nameOf(w, name, pos),
+         SMLSIZE + CENTER, math.abs(at - i) < 0.5 and ONTEXT or DIM)
   end
 end
 
@@ -392,43 +453,58 @@ local function drawVideo(w, d, x, y, width, h)
   local mid = y + math.floor((h - 16) / 2)
   text(x + 10, mid, "Video mW", SMLSIZE, DIM)
   local sw = math.floor((width - 84) / #w.video)
+  local at = d.power and glide(w, "Video", d.power) or 0
+  if d.power then
+    -- Pit in the air means no picture
+    local c = (isHot(w, "Video") or (w.flying and d.power == 1)) and AMBER or ON
+    panel(x + 80 + round((at - 1) * sw), y + 5, sw - 4, h - 10, c)
+  end
   for i, label in ipairs(w.names.video) do
-    local bx = x + 80 + (i - 1) * sw
-    if i == d.power then
-      -- Pit in the air means no picture
-      local c = (isHot(w, "Video") or (w.flying and i == 1)) and AMBER or ON
-      panel(bx, y + 5, sw - 4, h - 10, c)
-    end
-    text(bx + math.floor((sw - 4) / 2), mid - 2, label, CENTER, i == d.power and ONTEXT or DIM)
+    text(x + 80 + (i - 1) * sw + math.floor((sw - 4) / 2), mid - 2, label, CENTER,
+         math.abs(at - i) < 0.5 and ONTEXT or DIM)
   end
 end
 
-local function drawPop(w, x, y, width, h)
-  if not w.pop or getTime() - w.pop.t >= HOT then return false end
+-- How open the "moved" banner is, 0 to 1
+local function popSize(w)
+  local age = w.pop and getTime() - w.pop.t or HOT
+  if age >= HOT then return 0 end
+  return w.cfg.animate and math.min(1, (age + 5) / EDGE, (HOT - age) / EDGE) or 1
+end
+
+local function drawPop(w, x, y, width, h, size)
+  if size <= 0 then return end
+  local open = math.max(5, round(h * size))
+  panel(x, y + math.floor((h - open) / 2), width, open, AMBER)
+  if size < 0.7 then return end
   local label = w.pop.label .. ((w.pop.name == "Video" and tonumber(w.pop.label)) and " mW" or "")
   panel(x, y, width, h, AMBER)
   text(x + 16, y + math.floor((h - 26) / 2), w.pop.name, MIDSIZE, ONTEXT)
   text(x + math.floor(width / 2), y + math.floor((h - 36) / 2), label, DBLSIZE + CENTER, ONTEXT)
-  return true
 end
 
 local function drawSetup(w, d, width, height)
   local half  = math.floor((width - 20) / 2)
   local right = width - 8 - half
-  text(12, 7, w.model, 0, TEXT)
+  drawWhoop(21, 17, 13, bladeAngle(w, false), d.linked and ON or TRACK)
+  text(42, 7, w.model, 0, TEXT)
   local pw = lcd.sizeText(d.state, 0) + 20
   pill(width - 8, 5, d.state, d.color)
   local note = d.linked and "Link " .. round(d.lq) .. "%" or ""
   if w.lastFlight then note = "Last " .. clock(w.lastFlight) .. "    " .. note end
   text(width - 20 - pw, 9, note, SMLSIZE + RIGHT, DIM)
 
-  drawBattery(8, 38, half, "Drone battery", d.volts, "%.2f", d.pct, d.vcolor)
+  drawBattery(8, 38, half, "Drone battery", d.volts, "%.2f",
+              glide(w, "drone", d.volts and d.pct or 0, 0), d.vcolor, alive(w, d.alarm), d.pct)
   if d.heat then text(60, 61, heatText(d), SMLSIZE, d.hcolor) end
-  drawBattery(right, 38, half, "Radio battery", d.radio, "%.1f", d.rpct, d.rcolor)
+  drawBattery(right, 38, half, "Radio battery", d.radio, "%.1f",
+              glide(w, "radio", d.rpct, 0), d.rcolor, alive(w, d.rcolor), d.rpct)
 
-  if not drawPop(w, 8, 97, width - 16, 50) then
+  local pop = popSize(w)
+  if pop < 1 then
     for i, r in ipairs(w.knobs) do drawKnobCard(w, r, i == 1 and 8 or right, 97, half) end
   end
+  drawPop(w, 8, 97, width - 16, 50, pop)
 
   local vh = w.video and 42 or 0
   local cw = math.floor((width - 12) / math.max(1, #w.switches))
@@ -438,14 +514,15 @@ local function drawSetup(w, d, width, height)
   if w.video then drawVideo(w, d, 8, height - 46, width - 16, 38) end
 end
 
-local function drawTile(x, y, w, h, label, value, c)
-  panel(x, y, w, h, PANEL)
+local function drawTile(x, y, w, h, label, value, c, back)
+  panel(x, y, w, h, back or PANEL)
   text(x + 10, y + 6, label, SMLSIZE, DIM)
   text(x + 10, y + math.floor((h - 36) / 2) + 9, value, #value > 5 and MIDSIZE or DBLSIZE, c)
 end
 
 local function drawFlight(w, d, width, height)
-  text(12, 7, w.model, 0, TEXT)
+  drawWhoop(21, 17, 13, bladeAngle(w, d.linked), d.linked and TEXT or RED)
+  text(42, 7, w.model, 0, TEXT)
   text(math.floor(width / 2), 3, d.mode or "", MIDSIZE + CENTER, TEXT)
   pill(width - 8, 6, d.state, d.color)
 
@@ -454,7 +531,7 @@ local function drawFlight(w, d, width, height)
   local vh   = w.video and 54 or 0
   local hero = 132 - cut + (w.video and 0 or 27)
   local bw   = math.floor(width * 0.61)
-  panel(8, 40, bw, hero, PANEL)
+  panel(8, 40, bw, hero, alive(w, d.alarm))
   text(20, 46, "Drone", SMLSIZE, DIM)
   if d.heat then text(bw - 4, 43, heatText(d), MIDSIZE + RIGHT, d.hcolor) end
   local vc = (d.vcolor == ON and TEXT) or d.vcolor or DIM
@@ -462,7 +539,7 @@ local function drawFlight(w, d, width, height)
   text(18, 40 + math.floor((hero - 74) / 2), s, XXLSIZE, vc)
   text(24 + lcd.sizeText(s, XXLSIZE), 72 + math.floor((hero - 74) / 2), "V", MIDSIZE, DIM)
   if d.pct then text(bw - 4, 64 + math.floor((hero - 74) / 2), round(d.pct) .. "%", DBLSIZE + RIGHT, vc) end
-  meter(20, 40 + hero - 20, bw - 24, 11, d.pct or 0, d.vcolor or TRACK)
+  meter(20, 40 + hero - 20, bw - 24, 11, glide(w, "drone", d.pct or 0, 0), d.vcolor or TRACK)
 
   local tx = 8 + bw + 6
   local tw = width - 8 - tx
@@ -476,17 +553,52 @@ local function drawFlight(w, d, width, height)
 
   local y  = 40 + hero + 6
   local th = height - y - 8 - vh
-  if not drawPop(w, 8, y, width - 16, th) then
+  local pop = popSize(w)
+  if pop < 1 then
     local tile = math.floor((width - 12) / 4)
-    drawTile(8, y, tile - 4, th, "Radio", round(d.rpct) .. "%", d.rcolor == ON and TEXT or d.rcolor)
+    drawTile(8, y, tile - 4, th, "Radio", round(d.rpct) .. "%", d.rcolor == ON and TEXT or d.rcolor,
+             alive(w, d.rcolor))
     drawTile(8 + tile, y, tile - 4, th, "Link", d.linked and round(d.lq) .. "%" or "Lost",
-             d.lcolor == ON and TEXT or d.lcolor)
+             d.lcolor == ON and TEXT or d.lcolor, alive(w, d.lcolor))
     for i, r in ipairs(w.knobs) do
       drawTile(8 + tile * (i + 1), y, tile - 4, th, r.name .. " " .. r.label, r.value,
                isHot(w, r.name) and AMBER or TEXT)
     end
   end
+  drawPop(w, 8, y, width - 16, th, pop)
   if w.video then drawVideo(w, d, 8, height - 56, width - 16, 48) end
+end
+
+-- Arming flies the drone up the screen and leaves the flight view behind it;
+-- disarming lands it on the setup view, with the length of the flight. The first
+-- half covers the old view, the second half uncovers the new one.
+local function drawSwap(w, d, width, height)
+  local t = w.swap and w.cfg.animate and (getTime() - w.swap) / SWAP or 1
+  if t >= 1 then w.swap = nil end
+  local view = w.flying
+  if t < 0.5 then view = not view end
+  if view then drawFlight(w, d, width, height) else drawSetup(w, d, width, height) end
+  if t >= 1 then return end
+
+  local covering = t < 0.5
+  local p    = covering and (2 * t) ^ 2 or 1 - (2 - 2 * t) ^ 2
+  local gone = round(height * p)
+  local top  = covering == w.flying and height - gone or 0
+  if not covering and not w.flying then top = gone end
+  local size = covering and gone or height - gone
+  fill(0, top, width, size, BG)
+
+  local mid = math.floor(height / 2)
+  if covering then
+    local y = w.flying and height - gone or gone
+    drawWhoop(math.floor(width / 2), math.max(44, math.min(height - 44, y)), 40,
+              bladeAngle(w, true), d.color == TRACK and TEXT or d.color)
+  end
+  if size > height * 0.75 then
+    local s = w.flying and d.state or (w.secs >= MIN_FLIGHT and "Flew " .. clock(w.secs)) or d.state
+    local y = covering and (w.flying and mid + 40 or mid - 76) or mid - 18
+    text(math.floor(width / 2), y, s, DBLSIZE + CENTER, TEXT)
+  end
 end
 
 -- Small zones: the drone's battery, and flight time if it fits
@@ -513,6 +625,7 @@ local function setup(w)
   w.names = w.cfg.models[w.model] or {}
   w.ids, w.types, w.pots, w.switches = {}, {}, {}, {}
   w.last, w.hot, w.pop, w.map, w.next = {}, {}, nil, nil, nil
+  w.at, w.decay, w.drawn, w.swap = {}, 1, nil, nil
   w.video, w.talk, w.talkPos = nil, nil, nil
   for _, p in ipairs(POTS) do
     local f = getFieldInfo(p[2])
@@ -575,11 +688,14 @@ local function refresh(w, event)
     text(8, 5, "KnobView: config.lua has an error", SMLSIZE, RED)
     return
   end
+  -- How much of the distance is left after this frame: half every 40 ms
+  local now = getTime()
+  w.decay = 0.5 ^ ((now - (w.drawn or now)) / 4)
+  w.drawn = now
   local d = tick(w)
   if not d then text(8, 5, "Reading model...", SMLSIZE, DIM)
   elseif not full then drawSmall(w, d, height)
-  elseif w.flying then drawFlight(w, d, width, height)
-  else drawSetup(w, d, width, height) end
+  else drawSwap(w, d, width, height) end
 end
 
 return { name = "KnobView", options = {}, create = create, update = update,

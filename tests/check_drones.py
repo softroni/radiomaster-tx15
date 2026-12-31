@@ -5,6 +5,9 @@ import pathlib, re, sys
 from lupa.lua53 import LuaRuntime
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+from setup_radio import POWER
+
 DRONES = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path.home() / "Documents/FPV Drones"
 FOLDERS = {"Meteor 75": "Meteor 75 Pro", "Air 65 II": "Air 65 II"}
 # Betaflight msp_box.c permanent ids
@@ -13,6 +16,15 @@ MODES = {0: "Armed", 1: "Angle", 2: "Horizon", 6: "Headfree", 7: "Set front", 13
 AUX = {0: "SE", 1: "SA", 2: "SB", 3: "SC", 4: "SD", 5: "SF"}
 US = {"up": 988, "mid": 1500, "down": 2012}
 NOTHING = ("Off", "Normal", "Safe", "Air")   # no Betaflight mode selected
+
+
+def elrs_rounded(us):
+    """A channel after ExpressLRS's 3-bit switch modes (crsf_protocol.h)."""
+    ticks = round((us - 1500) * 1.6 + 992)
+    if abs(ticks - 992) <= 273 // 4:
+        return 1500
+    step = max(0, min(5, (ticks - 191) * 6 // 1602))
+    return {0: 1000, 5: 2000}.get(step, 1500 + (step * 240 + 391 - 992) / 1.6)
 
 
 def backup(folder):
@@ -35,20 +47,29 @@ def main():
             for pos, us in US.items():
                 if int(a) <= us < int(b) and int(ch) in AUX:
                     actual.setdefault((AUX[int(ch)], pos), []).append(MODES.get(int(mode), f"mode {mode}"))
+        labels = re.search(r"(?m)^vtxtable powerlabels (.*)", text).group(1).split()
+        vtx = [v for v in re.findall(r"(?m)^vtx \d+ (\d+) \d+ \d+ (\d+) (\d+) (\d+)", text) if v[1] != "0"]
+        for ch, power, a, b in vtx:
+            for pos, us in US.items():
+                if int(ch) in AUX and int(a) <= us < int(b):
+                    actual.setdefault((AUX[int(ch)], pos), []).append(f"{labels[int(power) - 1]} mW")
         for sw in AUX.values():
             for pos in US:
                 want = names[sw][pos]
                 have = " + ".join(actual.get((sw, pos), [])) or None
                 if want and have != (None if want in NOTHING else want):
                     diffs.append(f"{sw} {pos}: shows {want}, drone does {have or 'nothing'}")
-        for ch, power, a, b in re.findall(r"(?m)^vtx \d+ (\d+) \d+ \d+ (\d+) (\d+) (\d+)", text):
-            if int(ch) in AUX and int(power):
-                diffs.append(f"{AUX[int(ch)]} also sets video power level {power}")
-        levels = {int(p) for p in re.findall(r"(?m)^vtx \d+ \d+ \d+ \d+ (\d+)", text)}
-        if len(levels) < len(names.video):
-            diffs.append(f"video power: {len(levels)} of {len(names.video)} levels set up")
-        if not re.search(r"(?m)^adjrange \d+ \d+ 7 \d+ \d+ 12 7 ", text):
-            diffs.append("S2 does not select the rate profile")
+        # SW1-SW5 arrive on AUX7, exactly or rounded, depending on the ExpressLRS mode
+        if names.video:
+            for button, (_, weight, _) in zip(names.video.values(), POWER):
+                sent = 1500 + 10.24 * weight
+                for us in (sent, elrs_rounded(sent)):
+                    got = [labels[int(p) - 1] for ch, p, a, b in vtx if ch == "6" and int(a) <= us < int(b)]
+                    if [g.lower() for g in got] != [button.lower()]:
+                        diffs.append(f"video button {button} ({us:.0f} us): drone does {got or 'nothing'}")
+        wanted = {"Rates": ("12", "rate profile"), "LEDs": ("30", "LED profile")}[names.S2.label]
+        if not re.search(rf"(?m)^adjrange \d+ \d+ 7 \d+ \d+ {wanted[0]} 7 ", text):
+            diffs.append(f"S2 does not select the {wanted[1]}")
         if not re.search(r"(?m)^feature TELEMETRY", text):
             diffs.append("telemetry is off")
         print(f"{model} ({path.name}): " + ("matches" if not diffs else f"{len(diffs)} differences"))

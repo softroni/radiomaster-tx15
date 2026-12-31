@@ -1,5 +1,6 @@
 """Run KnobView in Lua 5.3 against real model files: python tests/test_knobview.py [MODELS dir]"""
 import glob, pathlib, sys
+from concurrent.futures import ProcessPoolExecutor
 from lupa.lua53 import LuaRuntime
 from PIL import ImageFont
 from models import to_lua
@@ -19,22 +20,27 @@ def width(s, px):
 
 
 class Radio:
-    def __init__(self, model, w=480, h=320, planned=True, event=None):
+    def __init__(self, model, w=480, h=320, event=None, animate=True):
         self.lua, self.texts, self.rects, self.said = LuaRuntime(), [], [], []
-        self.w, self.h, self.event, self.peak = w, h, event, 0
+        self.shapes = []
+        self.w, self.h = (w, h) if event is None else (480, 320)
+        self.event, self.peak = event, 0
         g = self.lua.globals()
         g.host_text = lambda *a: self.texts.append(a)
         g.host_rect = lambda *a: self.rects.append(a)
+        g.host_circle = lambda x, y, r, c: self.shapes.append((x - r, y - r, 2 * r, 2 * r, c))
+        g.host_line = lambda a, b, c, d, k: self.shapes.append(
+            (min(a, c), min(b, d), abs(a - c), abs(b - d), k))
         g.host_width = width
         g.host_say = self.said.append
         src = lambda p: (ROOT / p).read_text()
         self.lua.execute(src("tests/sim.lua"))
         self.lua.execute("CONFIG_CHUNK = function() " + src("WIDGETS/KnobView/config.lua") + "\nend")
-        table = to_lua(MODELS / model)
-        self.lua.execute("SIM.model = " + (f"SIM.plan({table})" if planned else table))
+        self.lua.execute("SIM.model = " + to_lua(MODELS / model))
         self.lua.execute("W = (function() " + src("WIDGETS/KnobView/main.lua") + "\nend)()")
         self.lua.execute(f"""
           ctx = W.create({{x=0,y=0,w={w},h={h}}}, {{}})
+          ctx.cfg.animate = {str(animate).lower()}
           function frame(ev, hidden)
             local n = 0
             debug.sethook(function() n = n + 10 end, "", 10)
@@ -44,7 +50,7 @@ class Radio:
             assert(ok, err)
             return n
           end""")
-        self.set("SW1", 1024) if planned else None
+        self.set("SW2", 1024)
         self.sensors(RxBt=4.28, RQly=98)
         self.lua.globals().SIM.sensor["tx-voltage"] = 7.9
         self.run(1)
@@ -52,8 +58,9 @@ class Radio:
 
     def run(self, seconds=0.05, hidden=False):
         for _ in range(max(1, round(seconds * 20))):
-            self.texts.clear(); self.rects.clear()
+            self.texts.clear(); self.rects.clear(); self.shapes.clear()
             self.peak = max(self.peak, self.lua.globals().frame(self.event, hidden))
+            self.fits()
         return self.words()
 
     def set(self, name, v):
@@ -76,13 +83,21 @@ class Radio:
         return [t[2] for t in self.texts]
 
     def fits(self):
-        """Nothing may be drawn off screen."""
-        for x, y, w, h, *_ in self.rects:
+        """Nothing may be drawn off screen, and EdgeTX rejects fractions of a pixel."""
+        for numbers in [r[:4] for r in self.rects + self.shapes] + [t[:2] for t in self.texts]:
+            assert all(v == int(v) for v in numbers), numbers
+        for x, y, w, h, *_ in self.rects + self.shapes:
             assert w >= 0 and h >= 0 and x >= 0 and y >= 0 and x + w <= self.w and y + h <= self.h, (x, y, w, h)
         for x, y, s, px, align, _ in self.texts:
             n = width(s, px)
             left = x - n / 2 if align == 1 else x - n if align == 2 else x
             assert left >= 0 and left + n <= self.w and y >= 0 and y + px <= self.h, (s, x, y, px)
+
+    def around(self, label, x=None):
+        """Colour of the last shape drawn under a label."""
+        t = next(t for t in self.texts if t[2] == label and (x is None or t[0] == x))
+        cy = t[1] + t[3] / 2
+        return [c for a, b, w, h, c in self.rects if a <= t[0] <= a + w and b <= cy <= b + h][-1]
 
 
 def has(words, *wanted):
@@ -90,8 +105,8 @@ def has(words, *wanted):
         assert w in words, (w, words)
 
 
-def test_setup(f):
-    r = Radio(f)
+def test_setup():
+    r = Radio("model2.yml")
     has(r.words(), "Safe", "Drone battery", "4.28 V", "93%", "7.9 V", "80%", "Max throttle", "Rates",
         "Angle", "Horizon", "Air", "Flight log", "Turtle", "Headfree", "Set front", "Clean view",
         "Trainer", "Armed", "Beeper", "Pit", "25", "100", "200", "400")
@@ -108,8 +123,8 @@ def test_setup(f):
     return r
 
 
-def test_flight(f):
-    r = Radio(f)
+def test_flight():
+    r = Radio("model2.yml")
     r.set("SE", 1024)
     r.state("ANGL"); r.run(134)
     has(r.words(), "Armed", "Angle", "Flight time", "2:14", "4.28", "93%", "98%", "S2 Rates")
@@ -118,7 +133,7 @@ def test_flight(f):
     r.fits()
     # A flick is shown large, then becomes a small note
     r.said.clear()
-    words = r.put("SD", 0)
+    words = r.put("SD", 0, 0.3)
     assert ("Clean view", 32) in [(t[2], t[3]) for t in r.texts], words
     r.fits(); r.run(2)
     has(r.words(), "Clean view", "Radio")
@@ -128,7 +143,7 @@ def test_flight(f):
     # Losing the link in the air keeps the flight view, with a warning
     r.state("ANGL", link=False); has(r.words(), "Link lost", "Flight time", "Lost")
     # Landing brings back the setup view with the flight's length
-    r.state("ANGL*"); r.put("SE", -1024)
+    r.state("ANGL*"); r.put("SE", -1024, 1)
     assert any(w.startswith("Last 2:") for w in r.words()), r.words()
     return r
 
@@ -146,6 +161,7 @@ def test_alerts():
     assert "3.3 volts" in r.said and any("seconds" in s for s in r.said), r.said
     r.sensors(RxBt=4.2); r.set("SE", -1024); r.state("ANGL*"); r.said.clear(); r.run(30)
     assert not r.said, "quiet on the ground"
+    return r
 
 
 def test_heat():
@@ -166,26 +182,67 @@ def test_heat():
     r.said.clear(); r.run(20); assert not r.said, "and are not called out"
     r.state("ANGL"); sim.heat = None; r.run(20)
     assert not any("°C" in str(w) for w in r.words()), "an old temperature must not linger"
+    return r
 
 
-def main():
-    for f in ("model1.yml", "model2.yml"):
-        peak = max(test_setup(f).peak, test_flight(f).peak)
-        assert peak < LIMIT * 0.6, peak
-        print(f"{f}: ok, peak {peak} of {LIMIT} instructions per refresh")
-    test_alerts()
-    test_heat()
-    print("spoken alerts, temperature: ok")
+def test_meteor():
+    """The Meteor still has its old setup, so its screen must say so."""
+    r = Radio("model1.yml")
+    has(r.words(), "Meteor 75", "Max throttle", "25 mW", "100 mW", "200 mW", "Turtle", "Trainer",
+        "Headfree", "Style 1")
+    for word in ("Flight log", "Clean view", "Video mW", "Rates"):
+        assert word not in r.words(), word
+    r.set("SE", 1024); r.state("ANGL"); r.put("SB", 1024, 3)
+    has(r.words(), "200 mW", "Armed")
+    return r
 
+
+def test_motion():
+    r = Radio("model2.yml")
+    teal, amber, panel = 0x5DCAA5, 0xFABE50, 0x1A2029
+    # Numbers are exact at once; only the shapes behind them take time
+    r.put("s1", 1024, 1); r.put("s1", -1024); has(r.words(), "50%")
+    bar = lambda: [w for x, y, w, h, c in r.rects if (x, y, h) == (18, 135, 5)][-1]
+    first = bar(); r.run(1); assert first > bar() + 5, "the bar slides down after the number"
+    # The highlight slides from Angle to Air and the word under it stays readable
+    r.put("SA", 1024); rows = [y for x, y, w, h, c in r.rects if c == amber and w == 66 and h < 30]
+    r.run(0.5); end = [y for x, y, w, h, c in r.rects if c == amber and w == 66 and h < 30]
+    assert rows and end and rows[-1] < end[-1], (rows, end)
+    r.run(2); assert r.around("Air") == teal
+    # Arming: the old view is covered, the new one uncovered, all in 0.8 s
+    r.set("SE", 1024); seen = []
+    r.state("ANGL")
+    for _ in range(16):
+        seen.append("setup" if "Drone battery" in r.words() else "flight"); r.run()
+    assert seen[0] == "setup" and seen[-1] == "flight" and seen == sorted(seen, reverse=True), seen
+    assert not [t for t in r.texts if t[3] == 32 and t[2] == "Armed"], "over after 0.8 s"
+    r.run(20)
+    # Low battery makes the panel breathe; a healthy one stays still
+    hero = lambda: {r.run() and next(c for x, y, w, h, c in r.rects if (x, y) == (10, 40)) for _ in range(40)}
+    assert hero() == {panel}
+    r.sensors(RxBt=3.3); r.run(20); assert 5 <= len(hero()) <= 9
+    r.sensors(RxBt=4.2); r.run(20)
+    r.set("SE", -1024); r.state("ANGL*")
+    seen = set()
+    for _ in range(18): seen |= set(r.run())
+    assert any(str(w).startswith("Flew 1:") for w in seen), seen
+    # Switched off: nothing moves, the view changes at once
+    q = Radio("model2.yml", animate=False)
+    q.set("SE", 1024); has(q.state("ANGL"), "Flight time", "Armed")
+    q.sensors(RxBt=3.3); q.run(20)
+    assert {q.run() and next(c for x, y, w, h, c in q.rects if (x, y) == (10, 40)) for _ in range(40)} == {panel}
+    return r
+
+
+def peak_of(test):
+    return test().peak
+
+
+def test_other():
     # Betaflight telemetry off: no battery or mode, and the arm switch decides the view
     r = Radio("model2.yml"); r.sensors(RxBt=0); r.lua.execute("ctx.volts = nil; SIM.heat = nil")
     r.lua.globals().SIM.fm = None
-    has(r.run(), "No data", "--"); has(r.put("SE", 1024), "SE down", "Flight time"); r.fits()
-
-    # The radio as it is today has no video buttons yet, so none are drawn
-    r = Radio("model2.yml", planned=False)
-    assert "Video mW" not in r.words(); r.fits()
-    r.set("SE", 1024); r.state("ANGL"); r.fits()
+    has(r.run(), "No data", "--"); has(r.put("SE", 1024, 1), "SE down", "Flight time")
 
     r = Radio("model3.yml")
     has(r.words(), "Not used", "-"); assert "Turtle" not in r.words(); r.fits()
@@ -194,7 +251,17 @@ def main():
         r.set("SE", 1024); r.state("ANGL"); r.run(2); r.fits()
         full = Radio("model2.yml", w, h, event=0)
         has(full.words(), "Max throttle", "Turtle")   # opened full screen
-    print("telemetry off, today's radio, unnamed model, other sizes: ok")
+    return r
+
+
+TESTS = (test_setup, test_flight, test_meteor, test_motion, test_alerts, test_heat, test_other)
+
+
+def main():
+    with ProcessPoolExecutor(4) as pool:
+        for test, peak in zip(TESTS, pool.map(peak_of, TESTS)):
+            assert peak < LIMIT * 0.6, (test.__name__, peak)
+            print(f"{test.__name__[5:]}: ok, at most {peak} of {LIMIT} instructions per refresh")
 
 
 if __name__ == "__main__":

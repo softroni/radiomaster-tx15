@@ -13,6 +13,10 @@ Full-screen widget with two views that swap when the drone arms.
 - **Spoken:** low battery, land now, too hot, mode changes, each minute flown. SW6 reads
   out the drone battery and flight time.
 
+- **Movement:** a drone takes off when you arm and lands when you disarm, highlights slide,
+  and a panel that needs attention breathes. Numbers never animate. Turn it off with
+  `animate = false` in the config.
+
 Channels and the throttle cap are read live from the model's mixes. What each control does
 on the drone is named in `WIDGETS/KnobView/config.lua`, along with the warning limits.
 
@@ -21,6 +25,12 @@ Temperature is the flight controller's processor, requested every 3 seconds.
 
 Install: copy `WIDGETS/KnobView` to `/WIDGETS/` on the radio, then add it to a
 full-screen layout from the screen settings.
+
+The radio's own settings (video power buttons, KnobView screen, steady brightness) are made
+from a copy of its card, then written and read back:
+
+    python tools/setup_radio.py BACKUP PLANNED
+    python tools/install_radio.py BACKUP PLANNED
 
 ## Checks
 

@@ -19,10 +19,20 @@ local whoop = {
   video = { "Pit", "25", "100", "200", "400" },
 }
 
+-- What the Meteor does today. Use `whoop` for it once that drone has the same setup.
+local meteor = {
+  SA = whoop.SA, SC = whoop.SC, SE = whoop.SE, SF = whoop.SF,
+  SB = { up = "25 mW", mid = "100 mW", down = "200 mW" },
+  SD = { up = "Off",   mid = "Turtle", down = "Trainer" },
+  S2 = { label = "LEDs", steps = { "Style 1", "Style 2", "Style 3" } },
+}
+
 return {
+  animate = true,   -- false stops all movement on the screen
+
   -- By exact model name
   models = {
-    ["Meteor 75"] = whoop,
+    ["Meteor 75"] = meteor,
     ["Air 65 II"] = whoop,
   },
 

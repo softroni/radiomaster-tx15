@@ -1,6 +1,7 @@
 -- A stand-in for the EdgeTX 3.0 Lua API, shared by the tests and the preview.
 -- The host provides host_rect(x,y,w,h,rgb), host_text(x,y,s,px,align,rgb),
--- host_width(s,px) and host_say(what).
+-- host_width(s,px), host_circle(x,y,r,rgb),
+-- host_line(x1,y1,x2,y2,rgb) and host_say(what).
 SIM = { heat = 43, asked = 0, replies = {}, t = 0, val = {}, sensor = {}, link = true, fm = "AIR*" }
 LCD_W, LCD_H = 480, 320
 SMLSIZE, MIDSIZE, DBLSIZE, XXLSIZE = 2, 3, 4, 5
@@ -8,10 +9,13 @@ CENTER, RIGHT, CUSTOM_COLOR = 16, 32, 64
 UNIT_VOLTS, UNIT_CELSIUS, PREC1 = 1, 11, 32
 local PX = { [0] = 16, [2] = 13, [3] = 24, [4] = 32, [5] = 64 }
 local color = 0
+SOLID = 255
 lcd = {
   RGB = function(r, g, b) return r * 65536 + g * 256 + b end,
   setColor = function(_, c) color = c end,
   drawFilledRectangle = function(x, y, w, h) host_rect(x, y, w, h, color) end,
+  drawCircle = function(x, y, r) host_circle(x, y, r, color) end,
+  drawLine = function(a, b, c, d) host_line(a, b, c, d, color) end,
   drawText = function(x, y, s, f)
     host_text(x, y, tostring(s), PX[f % 16], (f // 16) % 4, color)
   end,
@@ -76,8 +80,3 @@ model = {
   end,
 }
 function loadScript() return CONFIG_CHUNK end
--- What the radio's SW buttons will be once the design is installed
-function SIM.plan(m)
-  for i = 1, 6 do m.switches[6 + i].type = i < 6 and 2 or 1 end
-  return m
-end
