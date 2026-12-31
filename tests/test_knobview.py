@@ -117,9 +117,8 @@ def test_setup():
         r.put("s2", raw, 2)
         assert want in [t[2] for t in r.texts if t[3] == 24], (raw, want)
     r.fits()
-    r.state("STAB*"); r.put("SE", 1024)
-    has(r.words(), "Not armed")
     r.state(link=False); has(r.words(), "No link")
+    has(r.put("SE", 1024, 2), "No link", "Drone battery")   # no drone: nothing to arm
     return r
 
 
@@ -148,6 +147,33 @@ def test_flight():
     return r
 
 
+def test_arming():
+    """The drone's reports arrive late, so SE decides at once and the drone confirms."""
+    r = Radio("model2.yml", animate=False)
+    r.state("ANGL*")
+    has(r.put("SE", 1024), "Arming", "Flight time")
+    r.run(6); has(r.words(), "Arming", "0:06")
+    has(r.state("ANGL"), "Armed"); r.run(14); has(r.words(), "Armed", "0:20")
+    # Disarming stops the timer and leaves the flight view although the drone lags behind
+    has(r.put("SE", -1024), "Disarming", "Drone battery", "Last 0:20    Link 98%")
+    asked = r.lua.globals().SIM.asked
+    r.run(30); has(r.words(), "Disarming", "Last 0:20    Link 98%")
+    assert r.lua.globals().SIM.asked == asked, "no requests before the drone confirms"
+    has(r.state("ANGL*"), "Safe")
+    # The drone refuses to arm: back to the setup view, and that was no flight
+    r.put("SE", 1024, 14); has(r.words(), "Arming")
+    r.run(2); has(r.words(), "Not confirmed", "Last 0:20    Link 98%")
+    # It confirms very late after all: the time counts from the switch
+    r.state("ANGL"); has(r.words(), "Armed", "0:16")
+    # Armed again at once, while the last report is still from before
+    r.put("SE", -1024); has(r.put("SE", 1024, 1), "Flight time")
+    has(r.state("ANGL*"), "Arming"); has(r.state("ANGL"), "Armed")
+    # Once confirmed, the drone stopping itself shows at once
+    has(r.state("ANGL*"), "Not armed", "Drone battery")
+    r.put("SE", -1024); has(r.words(), "Safe")
+    return r
+
+
 def test_alerts():
     r = Radio("model2.yml")
     r.set("SE", 1024); r.state("ANGL"); r.run(1); r.said.clear()
@@ -168,20 +194,25 @@ def test_heat():
     r = Radio("model2.yml")
     has(r.words(), "43°C")
     sim = r.lua.globals().SIM
-    before = sim.asked; r.run(30)
-    assert 9 <= sim.asked - before <= 11, "one small request every 3 s"
+    before = sim.asked; r.run(60)
+    assert 5 <= sim.asked - before <= 7, "one small request every 10 s"
     for extra in (0, 1, 3):      # the reply grows with the number of modes
         sim.flagBytes, sim.heat = extra, 50 + extra
-        has(r.run(4), f"{50 + extra}°C")
-    r.said.clear(); sim.heat = 84; r.run(4)
+        has(r.run(11), f"{50 + extra}°C")
+    r.said.clear(); sim.heat = 84; r.run(11)
     assert "danger.wav" in r.said and "84 degrees" in r.said, r.said
-    r.set("SE", 1024); r.state("ANGL"); r.run(2)
-    has(r.words(), "84°C"); r.fits()
-    r.state("ANGL", link=False)
+    none = lambda: not any("°C" in str(w) for w in r.words())
+    # A request takes stick updates away, so not one may go out with SE down
+    before = sim.asked
+    r.put("SE", 1024, 5); r.state("ANGL"); r.run(40); r.run(40, hidden=True); r.run()
+    assert sim.asked == before and none(), "the drone is left alone in the air"
+    r.put("SE", -1024); r.state("ANGL*"); r.run(2)
+    assert sim.asked == before + 1; has(r.words(), "84°C")
+    r.state("ANGL*", link=False)
     assert {t[5] for t in r.texts if t[2] == "84°C"} == {0xA3AFBB}, "old readings are grey"
     r.said.clear(); r.run(20); assert not r.said, "and are not called out"
-    r.state("ANGL"); sim.heat = None; r.run(20)
-    assert not any("°C" in str(w) for w in r.words()), "an old temperature must not linger"
+    r.state("ANGL*"); sim.heat = None; r.run(40)
+    assert none(), "an old temperature must not linger"
     return r
 
 
@@ -275,7 +306,7 @@ def test_other():
     return r
 
 
-TESTS = (test_api, test_setup, test_flight, test_meteor, test_motion, test_alerts, test_heat, test_other)
+TESTS = (test_api, test_setup, test_flight, test_arming, test_meteor, test_motion, test_alerts, test_heat, test_other)
 
 
 def main():

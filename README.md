@@ -6,9 +6,9 @@ EdgeTX Lua for the RadioMaster TX15 / TX15 Max (480x320, EdgeTX 3.0).
 
 Full-screen widget with two views that swap when the drone arms.
 
-- **Setup (disarmed):** drone and radio battery, what S1 and S2 do, every position of
+- **Setup (disarmed):** drone and radio battery, drone temperature, what S1 and S2 do, every position of
   every switch with the current one lit, video power.
-- **Flight (armed):** drone battery and temperature, flight time, link, radio battery,
+- **Flight (armed):** drone battery, flight time, link, radio battery,
   knob values, video power. A flipped switch shows large for 1.5 seconds.
 - **Spoken:** low battery, land now, too hot, mode changes, each minute flown. SW6 reads
   out the drone battery and flight time.
@@ -21,7 +21,14 @@ Channels and the throttle cap are read live from the model's mixes. What each co
 on the drone is named in `WIDGETS/KnobView/config.lua`, along with the warning limits.
 
 Drone battery, flight mode and temperature need `feature TELEMETRY` in Betaflight.
-Temperature is the flight controller's processor, requested every 3 seconds.
+Temperature is the flight controller's processor. The radio asks for it every 10 seconds, and
+only while the drone is safe, because a request takes stick updates away.
+
+SE changes the view and the timer at once. The label then follows the drone: *Arming* until it
+reports armed, *Not confirmed* if it has not after 15 seconds, *Disarming* until it reports safe.
+
+`SOUNDS/en/SYSTEM/sensorko.wav` is silence. It replaces the radio's "sensor lost" voice, which
+says that one reading is late. "Telemetry lost" and the signal warnings still speak.
 
 Install: copy `WIDGETS/KnobView` to `/WIDGETS/` on the radio, then add it to a
 full-screen layout from the screen settings.

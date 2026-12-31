@@ -75,7 +75,8 @@ model = {
   getMixesCount = function(ch) return #(SIM.model.mixes[ch + 1] or {}) end,
   getMix = function(ch, i)
     local m = SIM.model.mixes[ch + 1][i + 1]
-    return { source = srcId(m.src), weight = m.weight, offset = m.offset,
+    -- As stored, like the radio: ten bits, so -25 is handed out as 999
+    return { source = srcId(m.src), weight = m.weight % 1024, offset = m.offset % 1024,
              multiplex = m.mltpx, switch = 0, curveValue = 0 }
   end,
 }
