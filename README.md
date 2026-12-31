@@ -16,7 +16,7 @@ one look: in plain words, with icons and colors, and big enough to read in the a
 
 | On the ground | In the air |
 |:---:|:---:|
-| ![Ground screen: batteries, knobs, every switch position and video power](docs/images/ground.png) | ![Flight screen: large battery voltage and flight time](docs/images/flight.png) |
+| ![Ground screen: batteries, knobs, every switch position and video power](docs/images/ground.png) | ![Flight screen: large battery voltage and the time flown on this battery](docs/images/flight.png) |
 | Every switch, both batteries, both knobs | Only what matters: battery, time, link |
 
 | Flip a switch | Battery getting low |
@@ -26,7 +26,7 @@ one look: in plain words, with icons and colors, and big enough to read in the a
 
 - **Colors with a meaning.** Green is a switch's first position, blue the middle, violet the last. Amber is a warning.
 - **It talks.** Low battery, time to land, too hot, and every minute flown, so you can keep your goggles on.
-- **It keeps count.** The time of this flight, and the total for each drone, saved on the radio.
+- **It times your battery.** How long you have flown on this one, and how long the last one flew.
 - **It reads your model.** If S1 limits your throttle, you see the real percentage.
 - **It moves.** The drone takes off when you arm and lands when you disarm. You can turn that off.
 

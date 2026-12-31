@@ -152,9 +152,10 @@ def fix_radio(text):
     # reloads its settings, and would write deleted ones back.
     if functions in body:
         body = once(body, functions, re.sub(r'swtch: "\w+"', 'swtch: "NONE"', functions))
+        # Only this first time: later on, the brightness is whatever the pilot has chosen
+        body, n = re.subn(r"(?m)^backlightBright: \d+$", f"backlightBright: {100 - BRIGHTNESS}", body)
+        assert n == 1
     assert not re.search(r'swtch: "S\w+"\n +func: BACKLIGHT', body), "another backlight function is active"
-    body, n = re.subn(r"(?m)^backlightBright: \d+$", f"backlightBright: {100 - BRIGHTNESS}", body)
-    assert n == 1
     body = share_sticks(body)
     return f"checksum: {crc16(body.replace(chr(10), chr(13) + chr(10)).encode())}\n{body}"
 

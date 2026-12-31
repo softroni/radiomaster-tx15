@@ -17,10 +17,14 @@ Channels and the throttle limit are read live from the model's mixes. Everything
 *Arming* until it reports armed, *Not confirmed* if it has not after 15 seconds, and *Disarming* until it
 reports safe.
 
-**Total.** All the time this drone was armed since KnobView was installed, on the ground and live in the air. Each
-flight adds a line to `/LOGS/KnobView <model name>.csv` on the radio's card: date, time, seconds flown and seconds in
-total. The last line counts, so to start from another number, change its last value and keep the line break after it. A
-model with a new name starts a new file.
+**Flown and Last.** Flown is the time on this battery: it counts while the drone is armed, stands still while it is not,
+and starts again with a new battery. Last is what the battery before it reached. KnobView spots a new battery by the mAh
+the drone reports, which start again at zero when it is plugged in, so a lost signal changes nothing. A drone without a
+current meter does not report them; then a link that comes back on the ground counts as a new battery. Plugging the same
+battery in again counts as a new one too.
+
+Each landing adds a line to `/LOGS/KnobView <model name>.csv` on the radio's card: date, time, seconds flown, seconds on
+this battery, seconds on the one before and mAh used. That is how both times survive switching the radio off.
 
 **Temperature.** This is the flight controller's processor. The radio asks for it every 10 seconds, and only
 while the drone is safe, because a request takes stick updates away.
@@ -34,7 +38,7 @@ the signal warnings still speak.
 ![Different switch positions, with 100 mW video power](images/positions.png)
 
 SW1 to SW5 choose 25, 100, 200, 400 mW and Pit (video off), in the colors of the lights on the buttons.
-SW6 reads out the drone battery and flight time. The row only shows when the buttons are set up on the radio
+SW6 reads out the drone battery and the time flown on it. The row only shows when the buttons are set up on the radio
 and the model has `video` in the config.
 
 - The radio comes back with the last power chosen, Pit included. **Look at the power before you fly.**

@@ -149,7 +149,7 @@ def test_flight():
     r = Radio("model2.yml")
     r.set("SE", 1024)
     r.state("ANGL"); r.run(134)
-    has(r.words(), "Armed", "Angle", "Flight", "2:14", "4.28", "93%", "98%", "S2 Rates")
+    has(r.words(), "Armed", "Angle", "Flown", "2:14", "4.28", "93%", "98%", "S2 Rates")
     assert "Horizon" not in r.words(), "the switch list belongs to the setup view"
     assert r.said.count("1 minute ") == 1 and r.said.count("2 minutes ") == 1, r.said
     r.fits()
@@ -163,10 +163,10 @@ def test_flight():
     assert "turton.wav" in r.said, r.said
     r.fits(); r.put("SB", -1024); r.put("SD", -1024, 2)
     # Losing the link in the air keeps the flight view, with a warning
-    r.state("ANGL", link=False); has(r.words(), "Link lost", "Flight", "Lost")
+    r.state("ANGL", link=False); has(r.words(), "Link lost", "Flown", "Lost")
     # Landing brings back the setup view with the flight's length
     r.state("ANGL*"); r.put("SE", -1024, 1)
-    assert any(w.startswith("Last 2:") for w in r.words()), r.words()
+    assert any(w.startswith("Flown 2:") for w in r.words()), r.words()
     return r
 
 
@@ -174,22 +174,22 @@ def test_arming():
     """The drone's reports arrive late, so SE decides at once and the drone confirms."""
     r = Radio("model2.yml", animate=False)
     r.state("ANGL*")
-    has(r.put("SE", 1024), "Arming", "Flight")
+    has(r.put("SE", 1024), "Arming", "Flown")
     r.run(6); has(r.words(), "Arming", "0:06")
     has(r.state("ANGL"), "Armed"); r.run(14); has(r.words(), "Armed", "0:20")
     # Disarming stops the timer and leaves the flight view although the drone lags behind
-    has(r.put("SE", -1024), "Disarming", "Drone battery", "Last 0:20", "Link 98%")
+    has(r.put("SE", -1024), "Disarming", "Drone battery", "Flown 0:20", "Link 98%")
     asked = r.lua.globals().SIM.asked
-    r.run(30); has(r.words(), "Disarming", "Last 0:20", "Link 98%")
+    r.run(30); has(r.words(), "Disarming", "Flown 0:20", "Link 98%")
     assert r.lua.globals().SIM.asked == asked, "no requests before the drone confirms"
     has(r.state("ANGL*"), "Safe")
     # The drone refuses to arm: back to the setup view, and that was no flight
     r.put("SE", 1024, 14); has(r.words(), "Arming")
-    r.run(2); has(r.words(), "Not confirmed", "Total 20 s", "Link 98%")   # no room for both times
+    r.run(2); has(r.words(), "Not confirmed", "Flown 0:20", "Link 98%")
     # It confirms very late after all: the time counts from the switch
-    r.state("ANGL"); has(r.words(), "Armed", "0:16")
+    r.state("ANGL"); has(r.words(), "Armed", "0:36")   # 20 s before, and 16 now
     # Armed again at once, while the last report is still from before
-    r.put("SE", -1024); has(r.put("SE", 1024, 1), "Flight")
+    r.put("SE", -1024); has(r.put("SE", 1024, 1), "Flown")
     has(r.state("ANGL*"), "Arming"); has(r.state("ANGL"), "Armed")
     # Once confirmed, the drone stopping itself shows at once
     has(r.state("ANGL*"), "Not armed", "Drone battery")
@@ -403,10 +403,10 @@ def test_motion():
     r.set("SE", -1024); r.state("ANGL*")
     seen = set()
     for _ in range(18): seen |= set(r.run())
-    assert any(str(w).startswith("Flew 1:") for w in seen), seen
+    assert any(str(w).startswith("Flown 1:") for w in seen), seen
     # Switched off: nothing moves, the view changes at once
     q = Radio("model2.yml", animate=False)
-    q.set("SE", 1024); has(q.state("ANGL"), "Flight", "Armed")
+    q.set("SE", 1024); has(q.state("ANGL"), "Flown", "Armed")
     q.sensors(RxBt=3.3); q.run(20)
     assert {q.run() and next(c for x, y, w, h, c in q.rects if (x, y) == (10, 40)) for _ in range(40)} == {panel}
     return r
@@ -439,48 +439,127 @@ def peak_of(test):
     return test().peak
 
 
-def test_total():
-    path = "/LOGS/KnobView Air 65 II.csv"
-    r = Radio("model2.yml"); sim = r.lua.globals().SIM
-    file = lambda: sim.files[path] or ""
-    def restart(): r.lua.execute("ctx = W.create({x=0,y=0,w=480,h=320}, {})"); r.run(1); return r.words()
-    def fly(seconds, hidden=False):
-        r.set("SE", 1024); r.state("ANGL"); r.run(seconds, hidden); before = sim.writes
-        r.set("SE", -1024); sim.fm = "ANGL*"; r.run(0.5, hidden); assert sim.writes == before, "not while it lands"
-        return r.run(3, hidden)
-    totals = lambda words: [w for w in words if w.startswith("Total")]
-    assert not totals(r.words()), "nothing flown yet"
-    # A new drone counts from the first second, and nothing is written in the air
-    r.set("SE", 1024); r.state("ANGL"); r.run(134); has(r.words(), "Flight", "2:14", "Total", "2 min")
-    assert sim.writes == 0, "never write in the air"
-    r.set("SE", -1024); sim.fm = "ANGL*"; r.run(3); has(r.words(), "Last 2:14", "Total 2 min")
-    assert file() == "date,time,seconds,total seconds\n2026-12-31,14:05,134,134\n", file()
-    # It is still there after a restart, and only shows on the ground while the drone is connected
-    has(restart(), "Total 2 min"); r.state("ANGL*", link=False); assert not totals(r.run(1)); r.state("ANGL*")
-    has(fly(50), "Total 3 min"); assert file().endswith(",50,184\n") and file().count("\n") == 3, file()
-    # An hour and more, and with the widget off screen
-    sim.files[path] = "2026-12-30,10:00,60,13380\n" * 40; has(restart(), "Total 3h 43m")
-    fly(60, hidden=True); assert file().endswith(",60,13440\n"), file()[-60:]; has(restart(), "Total 3h 44m")
-    r.set("SE", 1024); r.state("ANGL"); r.run(61); has(r.words(), "3h 45m"); r.set("SE", -1024); r.state("ANGL*"); r.run(3)
+LOG = "/LOGS/KnobView Air 65 II.csv"
+
+
+class Pilot(Radio):
+    """Flies the Air 65 II, whose battery also reports how many mAh are used."""
+    def __init__(self, meter=True):
+        super().__init__("model2.yml")
+        self.meter, self.mah, self.sim = meter, 0, self.lua.globals().SIM
+        self.run(3)
+
+    def file(self): return self.sim.files[LOG] or ""
+
+    def times(self): return [w for w in self.words() if re.match("Flown|Last", w)]
+
+    def use(self, mah):
+        self.mah += mah if self.meter else 0
+        self.sensors(Capa=self.mah)
+
+    def restart(self):
+        self.lua.execute("ctx = W.create({x=0,y=0,w=480,h=320}, {})"); self.run(3)
+        return self.times()
+
+    def fly(self, seconds, hidden=False):
+        self.set("SE", 1024); self.state("ANGL"); self.run(seconds / 2, hidden); self.use(seconds)
+        up = self.run(seconds / 2, hidden); before = self.sim.writes
+        self.set("SE", -1024); self.sim.fm = "ANGL*"; self.run(0.5, hidden)
+        assert self.sim.writes == before, "not while it lands"
+        self.run(3, hidden)
+        return up
+
+    def swap(self):
+        self.state(link=False); self.run(6); gone = self.times(); self.mah = 0
+        # The radio still has the old battery's reports when the link comes back
+        self.state("ANGL*"); self.run(0.5); self.sensors(RxBt=4.28); self.use(1); self.run(3)
+        return gone
+
+
+def test_battery():
+    r = Pilot(); assert r.times() == [], "nothing flown yet"
+    # The time stands still while disarmed, goes on with the next flight, and is never saved in the air
+    r.set("SE", 1024); r.state("ANGL"); r.run(70); r.use(90); assert r.sim.writes == 0, "never write in the air"
+    has(r.words(), "Flown", "1:10"); assert "Last" not in r.words()
+    r.set("SE", -1024); r.sim.fm = "ANGL*"; r.run(30); assert r.times() == ["Flown 1:10"]
+    r.said.clear(); has(r.fly(64), "2:14"); assert r.times() == ["Flown 2:14"]
+    assert r.said.count("2 minutes ") == 1 and "1 minute " not in r.said, r.said
+    assert r.file() == ("date,time,seconds flown,this battery,battery before,mAh used\n"
+                      "2026-12-31,14:05,70,70,0,90\n2026-12-31,14:05,64,134,0,154\n"), r.file()
+
+    # A new battery starts from zero, and the one before becomes the last
+    assert r.swap() == ["Last battery 2:14"]; assert r.times() == ["Last battery 2:14"]
+    words = r.fly(50); has(words, "Flown", "0:50", "Last", "2:14"); assert r.times() == ["Flown 0:50    Last 2:14"]
+    r.said.clear(); r.put("SW6", 1024); assert "50 seconds" in r.said, r.said; r.put("SW6", -1024)
+    return r
+
+
+def test_signal():
+    r = Pilot(); r.fly(134); r.swap(); r.fly(50)
+    # A lost signal is not a new battery: on the ground, in the air, and when it lands without a signal
+    r.state(link=False); r.run(8); assert r.times() == ["Last battery 0:50"]
+    r.state("ANGL*"); r.run(3); assert r.times() == ["Flown 0:50    Last 2:14"]
+    r.set("SE", 1024); r.state("ANGL"); r.run(10); r.use(10); r.state(link=False); r.run(10)
+    has(r.words(), "Link lost", "1:10"); r.state("ANGL"); r.run(10); has(r.words(), "Armed", "1:20", "2:14")
+    r.state(link=False); r.run(5); r.set("SE", -1024); r.run(8); r.state("ANGL*"); r.run(3)
+    assert r.times() == ["Flown 1:25    Last 2:14"], r.times()
+
+    # The radio restarts: with the same battery it goes on, with another it starts again
+    assert r.restart() == ["Flown 1:25    Last 2:14"]; r.run(20); assert r.times() == ["Flown 1:25    Last 2:14"]
+    r.state(link=False); assert r.restart() == ["Last battery 1:25"]
+    r.mah = 0; r.sensors(Capa=0, RxBt=0); r.state("ANGL*"); r.run(1); r.sensors(RxBt=4.3); r.run(3)
+    assert r.times() == ["Last battery 1:25"]; r.fly(20); assert r.times() == ["Flown 0:20    Last 1:25"]
+    return r
+
+
+def test_swaps():
+    r = Pilot(); r.fly(20)
+    # Off screen it counts too. A test of a few seconds does not replace the last battery
+    r.swap(); r.fly(61, hidden=True); r.run(); assert r.times() == ["Flown 1:01    Last 0:20"], r.times()
+    r.swap(); r.fly(3); r.swap(); assert r.times() == ["Last battery 1:01"]
+    # On the computer there is no battery; the next one counts
+    r.fly(30); r.state(link=False); r.run(6); r.sensors(RxBt=0.7, Capa=0); r.state("ANGL*"); r.run(5); assert r.times() == ["Flown 0:30    Last 1:01"]
+    r.swap(); assert r.times() == ["Last battery 0:30"]
+    # The meter may run backwards a little while it stands still
+    r.fly(40); r.sensors(Capa=r.mah - 12); r.run(5); assert r.times() == ["Flown 0:40    Last 0:30"]
+
+    # Without a current meter a new link on the ground is a new battery, but not one in the air
+    r = Pilot(meter=False)
+    r.fly(40); r.state(link=False); r.run(1); r.state("ANGL*"); r.run(3); assert r.times() == ["Flown 0:40"], "a blink"
+    r.swap(); assert r.times() == ["Last battery 0:40"]
+    r.set("SE", 1024); r.state("ANGL"); r.run(10); r.state(link=False); r.run(10); r.state("ANGL"); r.run(10); has(r.words(), "0:30", "0:40")
+    r.set("SE", -1024); r.state("ANGL*"); r.run(3); assert r.times() == ["Flown 0:30    Last 0:40"]
+    return r
+
+
+def test_card():
+    r = Pilot(); r.fly(30); r.swap(); r.fly(40); assert r.times() == ["Flown 0:40    Last 0:30"]
     # The power goes in the middle of saving: at most that flight is lost, and the next one is right again
-    good = file(); sim.card = 23; fly(120); assert file().startswith(good) and not file().endswith("\n")
-    sim.card = None; has(restart(), "Total 3h 45m"); fly(60); has(restart(), "Total 3h 46m")
-    # The card does not answer: the total goes on in memory, and is saved when it does
-    sim.card = "gone"; good = file(); has(fly(60), "Total 3h 47m"); assert file() == good
-    sim.card = None; r.run(12); assert file().endswith(",60,%d\n" % (13440 + 61 + 60 + 60)), file()[-90:]
-    # A file that cannot be read is left alone
-    sim.card = "gone"; assert not totals(restart()); sim.card = None; good = file(); fly(30); assert file() == good
-    sim.files[path] = "x" * 900; assert not totals(restart()); fly(30); assert file() == "x" * 900
+    good = r.file(); r.sim.card = 23; r.fly(20); assert r.file().startswith(good) and not r.file().endswith("\n")
+    r.sim.card = None; assert r.restart() == ["Flown 0:40    Last 0:30"]; r.fly(10)
+    assert r.restart() == ["Flown 0:50    Last 0:30"]
+    # The card does not answer: it goes on in memory, and is saved when the card does
+    r.sim.card = "gone"; good = r.file(); r.fly(10); assert r.file() == good and r.times() == ["Flown 1:00    Last 0:30"]
+    r.sim.card = None; r.run(12); assert r.file().startswith(good) and re.search(r",10,60,30,\d+\n$", r.file()), r.file()[-60:]
+    # A file that says nothing useful, and one from the version that kept a total for each drone
+    for text in ("x" * 900, "", "date,time,seconds,total seconds\n2026-12-31,14:05,134,134\n"):
+        r.sim.files[LOG] = text; assert r.restart() == []; r.fly(30); assert r.restart() == ["Flown 0:30"]
+        assert r.file().startswith(text)
     # The drone refused to arm: not a flight
-    sim.files[path] = "2026-12-30,10:00,60,600\n"; restart()
-    r.set("SE", 1024); r.run(20); r.set("SE", -1024); r.run(3); assert file().count("\n") == 1, file()
+    good = r.file(); r.set("SE", 1024); r.run(20); r.set("SE", -1024); r.run(3); assert r.file() == good and r.times() == ["Flown 0:30"]
+    return r
+
+
+def test_names():
+    r = Pilot(meter=False)
     # Names a card cannot have, and long ones that leave less room
-    for name, stored in (('A/B:"C"', "A_B__C_"), ("Mobula8 HDZero1", "Mobula8 HDZero1")):
+    for name, stored in (('A/B:"C"', "A_B__C_"), ("Long name 15 ch", "Long name 15 ch"), ("Mobula8 HDZero1", "Mobula8 HDZero1")):
         r.lua.execute(f"NAME = {name!r}; INFO = INFO or model.getInfo; CFG = CFG or CONFIG_CHUNK\n"
                       "model.getInfo = function() local i = INFO(); i.name = NAME; return i end\n"
                       "CONFIG_CHUNK = function() local c = CFG(); c.models[NAME] = c.models['Air 65 II']; return c end")
-        restart(); has(fly(80), name); assert sim.files[f"/LOGS/KnobView {stored}.csv"], name
-        r.set("SE", 1024); r.state("ANGL"); r.run(3); r.set("SE", -1024); r.state("ANGL*"); r.run(3)
+        r.restart(); r.fly(80); has(r.words(), name); assert r.times()[0].startswith("Flown 1:20"), r.times()
+        assert r.sim.files[f"/LOGS/KnobView {stored}.csv"], name
+        r.swap(); assert r.times()[0].endswith("1:20"); r.lua.execute("ctx.batt = 660"); r.fly(40); assert r.times()[0].startswith("Flown 11:40")
     return r
 
 
@@ -509,7 +588,7 @@ def test_icons():
     # Without the icon file the words are still there
     r = Radio("model2.yml", icons=False); r.run(3); assert not r.icons
     has(r.words(), "Safe", "SA", "Angle", "Drone battery", "Video mW", "Link 98%")
-    r.put("SA", 1024, 0.5); r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Flight", "Radio")
+    r.put("SA", 1024, 0.5); r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Flown", "Radio")
     # Loading everything also has to stay within what EdgeTX allows
     r = Radio("model2.yml"); n = r.lua.execute("""local n = 0; debug.sethook(function() n = n + 10 end, "", 10)
         W = (function() """ + (ROOT / "WIDGETS/KnobView/main.lua").read_text() + """ end)()
@@ -523,7 +602,7 @@ def test_other():
     # Betaflight telemetry off: no battery or mode, and the arm switch decides the view
     r = Radio("model2.yml"); r.sensors(RxBt=0); r.lua.execute("ctx.volts = nil; SIM.heat = nil")
     r.lua.globals().SIM.fm = None
-    has(r.run(), "No data", "--"); has(r.put("SE", 1024, 1), "SE down", "Flight")
+    has(r.run(), "No data", "--"); has(r.put("SE", 1024, 1), "SE down", "Flown")
 
     r = Radio("model3.yml")
     has(r.words(), "Not used", "-"); assert "Turtle" not in r.words(); r.fits()
@@ -536,7 +615,7 @@ def test_other():
 
 
 TESTS = (test_api, test_setup, test_flight, test_arming, test_power, test_student, test_meteor, test_motion, test_alerts,
-         test_heat, test_icons, test_total, test_other)
+         test_heat, test_icons, test_battery, test_signal, test_swaps, test_card, test_names, test_other)
 
 
 def main():

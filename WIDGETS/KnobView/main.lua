@@ -24,9 +24,12 @@ local SWAP      = 80     -- take-off and landing, 0.8 s
 local PIT_HOLD  = 100    -- SW5 must be held for 1 s, see tools/setup_radio.py
 local EDGE      = 15     -- opening and closing of the "moved" banner
 local MIN_FLIGHT = 5     -- seconds; shorter is not a flight
+local GAP       = 300    -- a link that was away for 3 s may come back with another battery
+local SETTLE    = 200    -- its reports take up to 2 s to arrive
+local METER     = 3      -- mAh; a drone that never reports as much has no current meter
 local ASK       = 1000   -- on the ground, ask the drone for its temperature every 10 s
 local STALE     = 3500   -- and forget the last answer after 35 s
-local SAVE      = 100    -- save the total 1 s after landing, when the animation is over
+local SAVE      = 100    -- save the time 1 s after landing, when the animation is over
 local WAIT      = 1500   -- the drone's reports can be slow: allow 15 s to confirm arming
 
 -- Betaflight 4.5 says STAB, newer versions ANGL
@@ -92,10 +95,6 @@ end
 local GLOW = { [AMBER] = shades(250, 190, 80), [RED] = shades(245, 115, 110) }
 local function clamp(v) return math.max(0, math.min(100, v)) end
 local function clock(s) return string.format("%d:%02d", math.floor(s / 60), math.floor(s % 60)) end
-local function span(s)
-  if s < 60 then return s .. " s" elseif s < 3600 then return math.floor(s / 60) .. " min" end
-  return string.format("%dh %02dm", math.floor(s / 3600), math.floor(s / 60) % 60)
-end
 
 -- ---------- reading the model ----------
 
@@ -330,40 +329,41 @@ local function readHeat(w, may)
   return not w.flying and w.heat and w.heat > 0 and now - w.heatAt < STALE and w.heat or nil
 end
 
--- ---------- total flight time ----------
+-- ---------- time flown on a battery ----------
 
--- A file per drone in /LOGS, where an update of the widget cannot delete it. Each flight adds
--- a line: date, time, seconds flown, seconds in total. The last whole line has the total, so
--- if the power goes while saving, only that flight can be lost.
+-- Counts while armed and starts again with every battery. The drone reports the mAh it has used:
+-- after a lost signal they go on, but a drone that got a new battery starts again near zero.
+-- Without a current meter they stay at zero, and then a new link on the ground is a new battery.
+
+-- A file per drone in /LOGS, where an update of the widget cannot delete it. Each landing adds a
+-- line, and the last whole line counts, so if the power goes while saving, only that flight is lost.
 local TAIL = 300         -- more than enough for the last few lines
 
 local function logPath(w)
   return "/LOGS/KnobView " .. string.gsub(w.model, "[^%w%-_ ]", "_") .. ".csv"
 end
 
--- nil if there is a file but it cannot be read: then nothing is shown or written
-local function readTotal(w)
+local function readBattery(w)
+  w.batt, w.mah, w.before, w.unsaved = 0, 0, nil, 0
   local path = logPath(w)
   local info = fstat(path)
-  if not info or info.size == 0 then return 0 end
-  local f = io.open(path, "r")
-  if not f then return nil end
+  local f = info and io.open(path, "r")
+  if not f then return end
   if info.size > TAIL then io.seek(f, info.size - TAIL) end
   local s = io.read(f, TAIL)
   io.close(f)
-  local total = nil
-  for n in string.gmatch(s, ",(%d+)\r?\n") do total = tonumber(n) end
-  -- All of it was read and no flight is in it: only the first line was ever written
-  if not total and #s == info.size then return 0 end
-  return total
+  for batt, before, mah in string.gmatch(s, ",(%d+),(%d+),(%d+)\r?\n") do
+    w.batt, w.before, w.mah = tonumber(batt), tonumber(before), tonumber(mah)
+  end
+  if w.before == 0 then w.before = nil end
 end
 
-local function saveTotal(w)
+local function saveBattery(w)
   local path = logPath(w)
   local old, t = fstat(path), getDateTime()
-  local line = string.format("%d-%02d-%02d,%02d:%02d,%d,%d\n", t.year, t.mon, t.day, t.hour, t.min,
-                             w.unsaved, w.total)
-  if not old then line = "date,time,seconds,total seconds\n" .. line end
+  local line = string.format("%d-%02d-%02d,%02d:%02d,%d,%d,%d,%d\n", t.year, t.mon, t.day, t.hour, t.min,
+                             w.unsaved, w.batt, w.before or 0, math.floor(w.mah))
+  if not old then line = "date,time,seconds flown,this battery,battery before,mAh used\n" .. line end
   local f = io.open(path, "a")
   if f then io.write(f, line); io.close(f) end
   -- Only the size tells whether it reached the card
@@ -371,11 +371,34 @@ local function saveTotal(w)
   if new and new.size >= (old and old.size or 0) + #line then w.unsaved = 0 end
 end
 
+local function newBattery(w)
+  if w.batt >= MIN_FLIGHT then w.before = w.batt end
+  w.batt, w.mah, w.minute, w.volts, w.fell = 0, 0, 0, nil, nil
+end
+
+local function watchBattery(w, now)
+  if not w.seen or now - w.seen > GAP then w.linkAt, w.fresh = now, not w.flying end
+  w.seen = now
+  local v, mah = number("RxBt"), number("Capa")
+  if v > 0 and v <= 2.5 then return end            -- no battery yet: it runs on the computer's USB
+  if v > 0 and w.mah >= METER and mah < w.mah / 2 then
+    w.fell = w.fell or now
+    if now - w.fell > 50 then newBattery(w) end
+  else
+    w.fell, w.mah = nil, math.max(w.mah, mah)
+  end
+  if w.fresh and now - w.linkAt > SETTLE then
+    w.fresh = false
+    if w.mah < METER then newBattery(w) end
+  end
+end
+
 local function readState(w)
   local c, d = w.cfg, {}
   d.linked = getRSSI() > 0
   if d.linked then d.mode, d.armed = flightMode() end
   local now = getTime()
+  if d.linked then watchBattery(w, now) end
 
   -- SE arms the drone, so the view and the timer follow it at once. The drone's own report
   -- comes seconds later: it confirms, or shows that the drone refused or stopped itself.
@@ -396,23 +419,27 @@ local function readState(w)
   elseif not d.mode then flying = ready or false                  -- telemetry is off: trust SE
   else flying = d.armed or waiting end
   if flying and not w.flying then
-    w.start, w.minute, w.said, w.real = ready and w.armAt or now, 0, nil, false
+    w.start, w.said, w.real = ready and w.armAt or now, nil, false
   elseif w.flying and not flying then
     if not w.real then w.secs = 0 end              -- the drone never armed: not a flight
-    if w.secs >= MIN_FLIGHT then w.lastFlight = w.secs end
     local secs = math.floor(w.secs)
-    w.total, w.unsaved, w.landed = w.total and w.total + secs, w.unsaved + secs, now
+    w.batt, w.unsaved, w.landed = w.batt + secs, w.unsaved + secs, now
   end
   if flying ~= w.flying then w.swap = now end
   w.flying = flying
   if flying then
     w.secs = (now - w.start) / 100
     if d.linked and (d.armed or not d.mode) then w.real = true end
-  elseif w.unsaved > 0 and w.total and now - w.landed > SAVE then
+  elseif w.unsaved > 0 and now - w.landed > SAVE then
     w.landed = now + 9 * SAVE                      -- if this fails, try again in 10 s
-    saveTotal(w)
+    saveBattery(w)
   end
-  d.total = w.total and w.total + (flying and w.real and math.floor(w.secs) or 0)
+  -- Once the drone is gone, its battery is the last one
+  if flying or w.seen and now - w.seen <= GAP and now - w.linkAt > SETTLE then
+    d.flown, d.last = w.batt + (flying and math.floor(w.secs) or 0), w.before
+  else
+    d.flown, d.last = 0, w.batt >= MIN_FLIGHT and w.batt or w.before
+  end
 
   if flying and not d.linked then d.state, d.color = "Link lost", RED
   elseif flying and d.armed then d.state, d.color = "Armed", RED
@@ -484,7 +511,7 @@ local function alerts(w, d)
     local pos = posOf(w.talk)
     if pos == 3 and w.talkPos and w.talkPos ~= 3 then
       if d.linked and d.volts then sayVolts(d.volts) end
-      playDuration(round(w.flying and w.secs or w.lastFlight or 0))
+      playDuration(d.flown > 0 and d.flown or d.last or 0)
     end
     w.talkPos = pos
   end
@@ -504,7 +531,7 @@ local function alerts(w, d)
     playFile("lowbat.wav"); sayVolts(d.volts)
     w.said, w.saidAt = "low", now
   end
-  local minute = math.floor(w.secs / 60)
+  local minute = math.floor(d.flown / 60)
   if minute > w.minute then
     w.minute = minute
     playDuration(minute * 60)
@@ -545,13 +572,12 @@ local function pill(right, y, s, c)
   text(right - 10, y + 3, s, RIGHT, k)
   return right - w
 end
--- Small text ending at `right`, with an icon if it has one; gives where it starts
+-- Small text with its icon, ending at `right`; gives where it starts
 local function note(right, y, name, s)
   text(right, y, s, SMLSIZE + RIGHT, DIM)
-  local x = right - lcd.sizeText(s, SMLSIZE)
-  if not name then return x end
-  icon(x - SMALL - 5, y - 2, name, DIM)
-  return x - SMALL - 5
+  local x = right - lcd.sizeText(s, SMLSIZE) - SMALL - 5
+  icon(x, y - 2, name, DIM)
+  return x
 end
 
 local function heatText(d) return d.heat .. "°C" end
@@ -653,15 +679,14 @@ local function drawSetup(w, d, width, height)
   text(42, 7, w.model, 0, TEXT)
   local at = pill(width - 8, 5, d.state, d.color) - 12
   if d.linked then at = note(at, 9, "Link", "Link " .. round(d.lq) .. "%") - 14 end
-  -- Flight times, as far as the drone's name leaves room for them
-  local last  = w.lastFlight and "Last " .. clock(w.lastFlight)
-  local total = d.linked and d.total and d.total > 0 and "Total " .. span(d.total)
+  -- Time on this battery and the last one: the longest way to say it that the name leaves room for
+  local flown = d.flown > 0 and "Flown " .. clock(d.flown)
+  local last  = d.last and "Last " .. clock(d.last)
   local room  = at - 42 - lcd.sizeText(w.model, 0) - SMALL - 17
-  local need  = total and lcd.sizeText(total, SMLSIZE) or 0
-  if need > room then total, need = nil, 0 end
-  if last and need + 12 + lcd.sizeText(last, SMLSIZE) > room then last = nil end
-  if total then at = note(at, 9, not last and "Clock", total) - 12 end
-  if last then note(at, 9, "Clock", last) end
+  for _, s in ipairs(flown and { last and flown .. "    " .. last or flown, flown }
+                     or last and { "Last battery " .. clock(d.last), last } or {}) do
+    if lcd.sizeText(s, SMLSIZE) <= room then note(at, 9, "Clock", s) break end
+  end
 
   local x = drawBattery(8, 38, half, "Drone", d.volts, "%.2f",
                         glide(w, "drone", d.volts and d.pct or 0, 0), d.vcolor, alive(w, d.alarm), d.pct,
@@ -735,13 +760,13 @@ local function drawFlight(w, d, width, height)
   local tx = 8 + bw + 6
   local tw = width - 8 - tx
   panel(tx, 40, tw, hero, PANEL)
-  text(tx + 14 + icon(tx + 10, 44, "Clock", DIM), 46, d.total and "Flight" or "Flight time", SMLSIZE, DIM)
-  if d.total then
-    local s = span(d.total)
+  text(tx + 14 + icon(tx + 10, 44, "Clock", DIM), 46, "Flown", SMLSIZE, DIM)
+  if d.last then
+    local s = clock(d.last)
     text(tx + tw - 10, 46, s, SMLSIZE + RIGHT, TEXT)
-    text(tx + tw - 14 - lcd.sizeText(s, SMLSIZE), 46, "Total", SMLSIZE + RIGHT, DIM)
+    text(tx + tw - 14 - lcd.sizeText(s, SMLSIZE), 46, "Last", SMLSIZE + RIGHT, DIM)
   end
-  local t = clock(w.secs)
+  local t = clock(d.flown)
   text(tx + math.floor(tw / 2), 40 + math.floor((hero - 74) / 2), t,
        (#t > 4 and DBLSIZE or XXLSIZE) + CENTER, TEXT)
   drawExtras(d.extras, tx + math.floor(tw / 2), 40 + hero - 24, tw - 16)
@@ -765,7 +790,7 @@ local function drawFlight(w, d, width, height)
 end
 
 -- Arming flies the drone up the screen and leaves the flight view behind it;
--- disarming lands it on the setup view, with the length of the flight. The first
+-- disarming lands it on the setup view, with the time flown on this battery. The first
 -- half covers the old view, the second half uncovers the new one.
 local function drawSwap(w, d, width, height)
   local t = w.swap and w.cfg.animate and (getTime() - w.swap) / SWAP or 1
@@ -790,7 +815,7 @@ local function drawSwap(w, d, width, height)
               bladeAngle(w, true), d.color == TRACK and TEXT or d.color)
   end
   if size > height * 0.75 then
-    local s = w.flying and d.state or (w.secs >= MIN_FLIGHT and "Flew " .. clock(w.secs)) or d.state
+    local s = w.flying and d.state or (w.secs >= MIN_FLIGHT and "Flown " .. clock(w.batt)) or d.state
     local y = covering and (w.flying and mid + 40 or mid - 76) or mid - 18
     text(math.floor(width / 2), y, s, DBLSIZE + CENTER, TEXT)
   end
@@ -801,7 +826,7 @@ local function drawSmall(w, d, height)
   text(4, 2, voltText(d.volts) .. " V", height >= 40 and MIDSIZE or SMLSIZE,
        (d.vcolor == ON and TEXT) or d.vcolor or DIM)
   if height >= 60 then
-    text(4, 34, clock(w.flying and w.secs or w.lastFlight or 0) .. "  " .. d.state, SMLSIZE, DIM)
+    text(4, 34, clock(d.flown > 0 and d.flown or d.last or 0) .. "  " .. d.state, SMLSIZE, DIM)
   end
 end
 
@@ -823,9 +848,8 @@ local function setup(w)
   w.at, w.decay, w.drawn, w.swap = {}, 1, nil, nil
   w.buttons, w.video, w.talk, w.talkPos = nil, nil, nil, nil
   w.ready, w.armAt, w.hold = nil, nil, nil
-  w.unsaved = w.unsaved or 0
-  local total = readTotal(w)
-  w.total = total and total + w.unsaved
+  if not w.batt then readBattery(w) end
+  w.minute = math.floor(w.batt / 60)
   for _, p in ipairs(POTS) do
     local f = getFieldInfo(p[2])
     if f then w.ids[p[1]] = f.id; w.pots[#w.pots + 1] = p[1] end
@@ -842,7 +866,7 @@ local function setup(w)
 end
 
 local function create(zone, options)
-  local w = { zone = zone, options = options, secs = 0, minute = 0, flying = false }
+  local w = { zone = zone, options = options, secs = 0, flying = false }
   setup(w)
   return w
 end

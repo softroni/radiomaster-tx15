@@ -37,7 +37,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
 @media(max-width:520px){.radio{border-radius:22px;padding:12px}#sw,#keys{grid-template-columns:repeat(3,1fr)}.knobs,.live{grid-template-columns:1fr}.row label{margin-left:0}}
 </style></head><body><main>
 <h1>KnobView</h1>
-<p>Flip SE down to arm and watch the drone take off into the flight view. Put SB in the middle to fly together with the student, and up to take over; untick the cable to see what happens without it. SW1 to SW4 choose video power; hold SW5 for one second for Pit. This is the widget's real code, with the settings of a real radio.</p>
+<p>Flip SE down to arm and watch the drone take off into the flight view. The time counts only while armed; press New battery to see it start again. Put SB in the middle to fly together with the student, and up to take over; untick the cable to see what happens without it. SW1 to SW4 choose video power; hold SW5 for one second for Pit. This is the widget's real code, with the settings of a real radio.</p>
 <div class="radio">
  <div class="knobs">
   <label for="s1"><i class="dial" id="d1"></i>S1<input type="range" id="s1" min="-1024" max="1024" value="430"></label>
@@ -50,7 +50,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
 </div>
 <p id="err" role="alert"></p>
 <div class="row" id="try">
- <button id="t-ready">On the ground</button><button id="t-fly">In flight</button><button id="t-low">Battery low</button><button id="t-hot">Too hot</button><button id="t-lost">Link lost</button><button id="t-usb">On the computer</button>
+ <button id="t-ready">On the ground</button><button id="t-fly">In flight</button><button id="t-low">Battery low</button><button id="t-hot">Too hot</button><button id="t-new">New battery</button><button id="t-lost">Link lost</button><button id="t-usb">On the computer</button>
  <label for="model">Model <select id="model"></select></label>
  <label for="student" class="tick"><input type="checkbox" id="student" checked>Student's cable</label>
  <label for="move" class="tick"><input type="checkbox" id="move" checked>Animation</label>
@@ -115,7 +115,11 @@ const scene=(o={})=>{usb=!!o.usb;Object.assign(pos,{SA:0,SB:0,SC:0,SD:0,SE:0,SF:
  $('volts').value=o.volts??4.28;$('temp').value=o.temp??43;$('lq').value=o.lq??98;draw();state()}
 const fly={SE:2}
 const SCENES={'t-ready':{},'t-fly':{pos:fly,volts:3.86,temp:51},'t-low':{pos:fly,volts:3.4,temp:58,lq:84},'t-hot':{volts:3.95,temp:83},'t-lost':{pos:fly,volts:3.8,link:false},'t-usb':{usb:true,temp:56}}
-$('try').addEventListener('click',safe(e=>{const s=SCENES[e.target.id];if(!s)return
+// The old battery comes off, and four seconds later the drone starts with a full one: its mAh begin at zero again
+let swap=0
+$('try').addEventListener('click',safe(e=>{const s=SCENES[e.target.id];if(!s&&e.target.id!='t-new')return
+ clearTimeout(swap)
+ if(!s){scene({link:false});swap=setTimeout(safe(()=>{lua('SIM.sensor.Capa=0');scene({volts:4.33})}),4000);return}
  if(e.target.id=='t-lost'&&pos.SE!=2){scene(SCENES['t-fly']);lua('for i=1,40 do SIM.t=SIM.t+5 W.refresh(ctx) end')}
  scene(s)}))
 $('sw').addEventListener('click',safe(e=>{const b=e.target.closest('button');if(!b)return;pos[b.dataset.s]=+b.dataset.p;draw();$(b.id).focus();state()}))
@@ -139,9 +143,9 @@ $('move').checked=!matchMedia('(prefers-reduced-motion: reduce)').matches
 $('move').addEventListener('change',safe(motion))
 const start=safe(()=>{
  lua('local js=require "js";local G=js.global;host_rect=function(...) G:host_rect(...) end;host_text=function(...) G:host_text(...) end;host_width=function(...) return G:host_width(...) end;host_circle=function(...) G:host_circle(...) end;host_mask=function(...) G:host_mask(...) end;host_icon=function(...) G:host_icon(...) end;host_line=function(...) G:host_line(...) end;host_say=function(...) G:host_say(...) end')
- lua(src('sim'));lua('CONFIG_CHUNK=function() '+src('config')+'\nend');lua('DENSE=2 ICONS_CHUNK=function() '+src('icons')+'\nend');lua('MODELS='+src('models'));lua('SIM.files["/LOGS/KnobView Air 65 II.csv"]="2026-12-30,16:20,171,13265\\n"');lua('W=(function() '+src('main')+'\nend)()')
+ lua(src('sim'));lua('CONFIG_CHUNK=function() '+src('config')+'\nend');lua('DENSE=2 ICONS_CHUNK=function() '+src('icons')+'\nend');lua('MODELS='+src('models'));lua('SIM.files["/LOGS/KnobView Air 65 II.csv"]="2026-12-30,16:20,93,245,232,410\\n"');lua('W=(function() '+src('main')+'\nend)()')
  $('model').innerHTML=/*NAMES*/[].map((n,i)=>`<option value="${i+1}">${n}</option>`).join('');$('model').value=2
  draw();boot();ok=true
- let last=0;const tick=now=>{if(ok&&now-last>50){lua(`SIM.t=SIM.t+${Math.min(50,Math.round((now-last)/10))}`);last=now;safe(()=>lua('W.refresh(ctx)'))()}requestAnimationFrame(tick)};requestAnimationFrame(tick)})
+ let last=0;const tick=now=>{if(ok&&now-last>50){lua(`local n=${Math.min(50,Math.round((now-last)/10))} SIM.t=SIM.t+n if SIM.link and not string.find(SIM.fm,'*',1,true) then SIM.sensor.Capa=(SIM.sensor.Capa or 0)+n*0.02 end`);last=now;safe(()=>lua('W.refresh(ctx)'))()}requestAnimationFrame(tick)};requestAnimationFrame(tick)})
 Promise.all([document.fonts.load('16px Roboto'),document.fonts.load('500 24px Roboto')]).catch(()=>{}).then(()=>window.fengari?start():fail('the Lua engine did not load'))
 }</script></body></html>
