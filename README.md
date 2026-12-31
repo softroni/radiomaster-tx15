@@ -1,92 +1,83 @@
-# radiomaster-tx15
+<h1 align="center">KnobView</h1>
 
-EdgeTX Lua for the RadioMaster TX15 / TX15 Max (480x320, EdgeTX 3.0).
+<p align="center">
+  <b>See what every knob and switch on your radio does, while you fly.</b><br>
+  A full-screen EdgeTX widget for the RadioMaster TX15 and TX15 Max.
+</p>
 
-## KnobView
+<p align="center">
+  <img src="docs/images/knobview.gif" width="640" alt="KnobView: a switch is flipped, the drone arms, flies and lands">
+</p>
 
-Full-screen widget with two views that swap when the drone arms.
+Is SB on Turtle? How much throttle does S1 allow? How long have I been up? KnobView answers with
+one look: in plain words, with icons and colors, and big enough to read in the air.
 
-- **Setup (disarmed):** drone and radio battery, drone temperature, what S1 and S2 do, every position of
-  every switch with the current one lit, video power.
-- **Flight (armed):** drone battery, flight time, link, radio battery,
-  knob values, video power. A flipped switch shows large for 1.5 seconds.
-- **Spoken:** low battery, land now, too hot, mode changes, each minute flown. SW6 reads
-  out the drone battery and flight time.
+## Two screens that swap by themselves
 
-- **Movement:** a drone takes off when you arm and lands when you disarm, highlights slide,
-  and a panel that needs attention breathes. Numbers never animate. Turn it off with
-  `animate = false` in the config.
+| On the ground | In the air |
+|:---:|:---:|
+| ![Ground screen: batteries, knobs, every switch position and video power](docs/images/ground.png) | ![Flight screen: large battery voltage and flight time](docs/images/flight.png) |
+| Every switch, both batteries, both knobs | Only what matters: battery, time, link |
 
-Channels and the throttle cap are read live from the model's mixes. What each control does
-on the drone is named in `WIDGETS/KnobView/config.lua`, along with the warning limits.
+| Flip a switch | Battery getting low |
+|:---:|:---:|
+| ![A large yellow card says Turtle](docs/images/card.png) | ![The battery panel glows amber](docs/images/low.png) |
+| It shows large for a moment | The panel glows and the radio tells you |
 
-Colours: green is the first position of a switch, blue the middle and violet the last; amber is
-a warning. Video power has the colours of the lights on its buttons: 25 green, 100 yellow,
-200 orange, 400 red, Pit blue.
+- **Colors with a meaning.** Green is a switch's first position, blue the middle, violet the last. Amber is a warning.
+- **It talks.** Low battery, time to land, too hot, and every minute flown, so you can keep your goggles on.
+- **It reads your model.** If S1 limits your throttle, you see the real percentage.
+- **It moves.** The drone takes off when you arm and lands when you disarm. You can turn that off.
 
-Drone battery, flight mode and temperature need `feature TELEMETRY` in Betaflight.
-Temperature is the flight controller's processor. The radio asks for it every 10 seconds, and
-only while the drone is safe, because a request takes stick updates away.
+## Install
 
-SE changes the view and the timer at once. The label then follows the drone: *Arming* until it
-reports armed, *Not confirmed* if it has not after 15 seconds, *Disarming* until it reports safe.
+You need a TX15 or TX15 Max with EdgeTX 3.0, and a Betaflight drone on ExpressLRS that arms with **SE down**.
 
-`SOUNDS/en/SYSTEM/sensorko.wav` is silence. It replaces the radio's "sensor lost" voice, which
-says that one reading is late. "Telemetry lost" and the signal warnings still speak.
+1. [Download this project](https://github.com/softroni/radiomaster-tx15/archive/refs/heads/main.zip) and unzip it.
+2. Connect the radio by USB and choose **USB Storage (SD)**.
+3. Copy the folder `WIDGETS/KnobView` into `WIDGETS` on the radio's card. Eject the card and restart the radio.
+4. In the radio's screen settings, add a screen with the full-screen (1 × 1) layout. Turn off its top bar,
+   sliders and trims, and choose **KnobView** as the widget.
 
-Install: copy `WIDGETS/KnobView` to `/WIDGETS/` on the radio, then add it to a
-full-screen layout from the screen settings.
+No battery or flight mode on the screen? Turn on telemetry in the Betaflight command line, then discover
+the sensors on the radio's telemetry page while the drone is connected:
 
-Video power is on SW1 to SW5: 25, 100, 200, 400 mW and Pit. The radio comes back with the last
-power chosen. With no button on it sends 25: that is also where a glitch in the radio's button
-chip ends (it can see every button pressed for a moment), and where a tap on Pit or a second
-press on the chosen power goes. Pit needs a one-second hold and ends when you choose a power. It
-also comes back after a restart, so look at the power before you fly.
+```
+feature TELEMETRY
+save
+```
 
-If the drone goes to another power by itself after connecting, look at VTX Administrator in the
-radio's ExpressLRS menu: with a band set there, the radio's module sends its own power.
+## Make it yours
 
-The drone starts in Pit and stays there until it hears the radio, so there is no video while it
-is on the computer. To see the picture there, for example to change the OSD, turn the radio on.
-If the signal is lost in the air, the drone keeps the last power. `tests/check_drones.py` checks
-that the drone's settings fit the radio's.
+Switches show **?** until you name them, because the radio can't know what they do on your drone.
+Open `WIDGETS/KnobView/config.lua` and add your drone to `models`, with exactly the model name on your radio:
 
-`tests/buttons.py` is a copy of the radio firmware's button logic, used to test this with the
-model's own settings.
+```lua
+["My drone"] = {
+  SA = { up = "Angle", mid = "Horizon", down = "Air" },
+  SB = { up = "Off",   mid = "Beeper",  down = "Turtle" },
+  SE = { up = "Safe",  down = "Armed" },
+  S2 = { label = "Rates", steps = { "Soft", "Normal", "Fast" } },
+},
+```
 
-### Student on the trainer cable
+These names have an icon. Any other name works too, as plain text.
 
-A RadioMaster Pocket can fly as the student. Connect the trainer (DSC) ports of both radios with
-a 3.5 mm cable with mono plugs, and choose the profile "Air 65 II" on the Pocket.
+<p align="center"><img src="docs/images/icons.png" width="640" alt="The icons and their names"></p>
 
-- **SB up (Off):** only you fly. **SB middle (Student fly):** you both fly. **SB down:** Turtle, you have the sticks.
-- In the middle, roll, pitch and yaw of both radios add up. For throttle, the higher stick wins:
-  keep yours at zero to leave it to the student, or raise it past theirs to hold the drone up.
-- The student only gets the four sticks. Arming, flight mode and video power stay with you, and
-  S1 limits the student's throttle too.
-- Without a signal on the cable the screen says "No student" and your own sticks are used. If the
-  cable comes out in the air, that takes about a second.
-- In that profile the Pocket's transmitter is off, so it cannot reach the drone past you.
+> [!IMPORTANT]
+> The battery warnings are set for a **1S LiHV** drone. For any other battery, change the `drone` voltages
+> in the same file. The names only label your switches, so check them with the propellers off.
 
-The Pocket's profile is made from a copy of its `MODELS` folder; put the file it makes on its card:
+## Try it without a radio
 
-    python tools/setup_pocket.py POCKET_MODELS OUTPUT
+Open `preview/index.html` from the download in your browser (it needs the internet). It runs the real widget, with
+switches and knobs to play with. The pictures on this page come from it.
 
-## Settings
+## More
 
-The radio's own settings (video power buttons, student switch, KnobView screen, steady brightness) are made
-from a copy of its card, then written and read back:
+[Details](docs/details.md): video power on five buttons, flying with a student, what the labels mean, and the tests.
 
-    python tools/setup_radio.py BACKUP PLANNED
-    python tools/install_radio.py BACKUP PLANNED
+Free to use, change and share under the [MIT license](LICENSE).
 
-## Checks
-
-Both need `lupa`; the first also needs `pillow` and a copy of the radio's `MODELS` folder.
-
-- `python tests/test_knobview.py [MODELS folder]` runs the widget on a simulated radio.
-- `python tests/check_drones.py [folder]` lists where each drone's newest Betaflight
-  backup differs from the names on screen.
-
-Preview: `python3 preview/build.py`, then open `preview/index.html`.
-Icons: draw them in `tools/make_icons.py`, which writes `WIDGETS/KnobView/icons.lua`.
+<sub>Not affiliated with RadioMaster, EdgeTX, Betaflight or ExpressLRS.</sub>

@@ -250,7 +250,7 @@ def test_heat():
 
 
 def test_power():
-    """The model's own button settings, run through a copy of the firmware's button logic."""
+    """The model's own button settings, run through a stand-in for the radio's buttons."""
     text = SETTINGS["MODELS/model2.yml"]
     P25, P100, P200, P400, PIT = (percent for _, percent, _ in POWER)
     assert PIT == 0, "a drone that hears no radio assumes the centre, and must be in Pit"
