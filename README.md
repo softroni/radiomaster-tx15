@@ -55,7 +55,7 @@ model's own settings.
 A RadioMaster Pocket can fly as the student. Connect the trainer (DSC) ports of both radios with
 a 3.5 mm cable with mono plugs, and choose the profile "Air 65 II" on the Pocket.
 
-- **SB up:** you fly. **SB middle:** you both fly. **SB down:** Turtle, you have the sticks.
+- **SB up (Off):** only you fly. **SB middle (Student fly):** you both fly. **SB down:** Turtle, you have the sticks.
 - In the middle, roll, pitch and yaw of both radios add up. For throttle, the higher stick wins:
   keep yours at zero to leave it to the student, or raise it past theirs to hold the drone up.
 - The student only gets the four sticks. Arming, flight mode and video power stay with you, and

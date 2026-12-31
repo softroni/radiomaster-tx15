@@ -15,7 +15,7 @@ MODES = {0: "Armed", 1: "Angle", 2: "Horizon", 6: "Headfree", 7: "Set front", 13
          19: "Clean view", 26: "Flight log", 35: "Turtle", 47: "Trainer"}
 AUX = {0: "SE", 1: "SA", 2: "SB", 3: "SC", 4: "SD", 5: "SF"}
 US = {"up": 988, "mid": 1500, "down": 2012}
-NOTHING = ("Off", "Normal", "Safe", "Air", "You fly", "Both fly")   # no Betaflight mode selected
+NOTHING = ("Off", "Normal", "Safe", "Air", "Student fly")   # no Betaflight mode selected
 
 
 def elrs_rounded(us):

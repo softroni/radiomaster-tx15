@@ -50,7 +50,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
 </div>
 <p id="err" role="alert"></p>
 <div class="row" id="try">
- <button id="t-ready">On the ground</button><button id="t-fly">In flight</button><button id="t-low">Battery low</button><button id="t-hot">Too hot</button><button id="t-lost">Link lost</button>
+ <button id="t-ready">On the ground</button><button id="t-fly">In flight</button><button id="t-low">Battery low</button><button id="t-hot">Too hot</button><button id="t-lost">Link lost</button><button id="t-usb">On the computer</button>
  <label for="model">Model <select id="model"></select></label>
  <label for="student" class="tick"><input type="checkbox" id="student" checked>Student's cable</label>
  <label for="move" class="tick"><input type="checkbox" id="move" checked>Animation</label>
@@ -92,6 +92,7 @@ const set=(n,v)=>lua(`SIM.set("${n}",${v})`)
 const draw=()=>{
  $('sw').innerHTML=SW.map(s=>`<fieldset><legend>${s}</legend>${P.map((p,i)=>(s=='SE'||s=='SF')&&i==1?'':`<button id="${s}-${i}" data-s="${s}" data-p="${i}" aria-pressed="${pos[s]==i}">${s=='SF'?(i?'Hold':'Off'):p}</button>`).join('')}</fieldset>`).join('')
  $('keys').innerHTML=KEYS.map((k,i)=>`<button id="k-${i}" data-k="${i}" aria-pressed="${key==i}">SW${i+1} ${i==4?'Hold: Pit':k}</button>`).join('')+'<button id="talk">SW6 Speak</button>'}
+let usb=false
 const state=()=>{
  for(const k of[1,2]){const v=+$('s'+k).value;set('s'+k,v);$('d'+k).style.transform=`rotate(${v/1024*140}deg)`}
  for(const s of SW)set(s,V[pos[s]])
@@ -99,13 +100,13 @@ const state=()=>{
  const v=+$('volts').value,t=+$('temp').value,q=+$('lq').value,x=+$('tx').value
  $('o-volts').textContent=v.toFixed(2)+' V';$('o-temp').textContent=t+' °C';$('o-lq').textContent=q+'%';$('o-tx').textContent=x.toFixed(1)+' V'
  lua(`SIM.link=${link};SIM.heat=${link?t:'nil'};SIM.fm="${['ANGL','HOR','AIR'][pos.SA]+(pos.SE==2?'':'*')}"
- SIM.sensor.RxBt=${v};SIM.sensor.RQly=${q};SIM.sensor["tx-voltage"]=${x} if ctx then ctx.asked=nil end`)}
+ SIM.sensor.RxBt=${usb?0.7:v};SIM.sensor.RQly=${q};SIM.sensor["tx-voltage"]=${x} if ctx then ctx.asked=nil end`)}
 const motion=()=>lua(`ctx.cfg.animate=${$('move').checked}`)
 const boot=()=>{state();$('keys').hidden=$('model').value==1;lua(`SIM.model=MODELS[${+$('model').value}];ctx=W.create({x=0,y=0,w=480,h=320},{});for i=1,17 do W.refresh(ctx) end`);motion()}
-const scene=(o={})=>{Object.assign(pos,{SA:0,SB:0,SC:0,SD:0,SE:0,SF:0},o.pos);link=o.link!==false
+const scene=(o={})=>{usb=!!o.usb;Object.assign(pos,{SA:0,SB:0,SC:0,SD:0,SE:0,SF:0},o.pos);link=o.link!==false
  $('volts').value=o.volts??4.28;$('temp').value=o.temp??43;$('lq').value=o.lq??98;draw();state()}
 const fly={SE:2}
-const SCENES={'t-ready':{},'t-fly':{pos:fly,volts:3.86,temp:51},'t-low':{pos:fly,volts:3.4,temp:58,lq:84},'t-hot':{volts:3.95,temp:83},'t-lost':{pos:fly,volts:3.8,link:false}}
+const SCENES={'t-ready':{},'t-fly':{pos:fly,volts:3.86,temp:51},'t-low':{pos:fly,volts:3.4,temp:58,lq:84},'t-hot':{volts:3.95,temp:83},'t-lost':{pos:fly,volts:3.8,link:false},'t-usb':{usb:true,temp:56}}
 $('try').addEventListener('click',safe(e=>{const s=SCENES[e.target.id];if(!s)return
  if(e.target.id=='t-lost'&&pos.SE!=2){scene(SCENES['t-fly']);lua('for i=1,40 do SIM.t=SIM.t+5 W.refresh(ctx) end')}
  scene(s)}))

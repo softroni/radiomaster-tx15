@@ -92,10 +92,16 @@ class Radio:
             assert all(v == int(v) for v in numbers), numbers
         for x, y, w, h, *_ in self.rects + self.shapes:
             assert w >= 0 and h >= 0 and x >= 0 and y >= 0 and x + w <= self.w and y + h <= self.h, (x, y, w, h)
+        boxes = []
         for x, y, s, px, align, _ in self.texts:
             n = width(s, px)
             left = x - n / 2 if align == 1 else x - n if align == 2 else x
             assert left >= 0 and left + n <= self.w and y >= 0 and y + px <= self.h, (s, x, y, px)
+            if not (align == 1 and x == self.w // 2 and y > 40):   # the card that pops up over the screen
+                boxes.append((left, y + px * 0.25, left + n, y + px * 0.75, s))
+        for i, (a, b, c, d, s) in enumerate(boxes):
+            for e, f, g, h, t in boxes[:i]:
+                assert not (a < g + 3 and e < c + 3 and b < h and f < d), f"{t!r} and {s!r} touch"
 
     def around(self, label, x=None):
         """Colour of the last shape drawn under a label."""
@@ -112,7 +118,7 @@ def has(words, *wanted):
 def test_setup():
     r = Radio("model2.yml")
     has(r.words(), "Safe", "Drone battery", "4.28 V", "93%", "7.9 V", "80%", "Max throttle", "Rates",
-        "Angle", "Horizon", "Air", "You fly", "Both fly", "Turtle", "Headfree", "Set front", "Clean view",
+        "Angle", "Horizon", "Air", "Off", "Student fly", "Turtle", "Headfree", "Set front", "Clean view",
         "Trainer", "Armed", "Beeper", "Hold: Pit", "25", "100", "200", "400")
     # S1 multiplies throttle: the cap must match the mix, 50% to 100%
     for raw, want in ((-1024, "50%"), (0, "75%"), (1024, "100%")):
@@ -217,6 +223,16 @@ def test_heat():
     r.said.clear(); r.run(20); assert not r.said, "and are not called out"
     r.state("ANGL*"); sim.heat = None; r.run(40)
     assert none(), "an old temperature must not linger"
+
+    # On the computer: no battery, but the drone answers and is warm
+    for volts, says in ((0.7, "No battery"), (0, "No data")):
+        r = Radio("model2.yml"); r.sensors(RxBt=volts); r.lua.execute("ctx.volts = nil; SIM.heat = 56"); r.run(12)
+        has(r.words(), says, "56°C", "--"); r.fits()
+    # The flight battery comes off and USB goes on: its last voltage must not stay
+    r = Radio("model2.yml"); has(r.words(), "4.28 V"); r.sensors(RxBt=0.7); r.run(3); has(r.words(), "No battery", "--")
+    r.sensors(RxBt=4.1); r.run(3); has(r.words(), "4.10 V"); assert "No battery" not in r.words()
+    r.set("SE", 1024); r.state("ANGL"); r.run(3); r.sensors(RxBt=0.7); r.run(3)
+    assert any(str(w).startswith("4.1") for w in r.words()), "one odd reading in the air does not blank the battery"
     return r
 
 
@@ -312,15 +328,15 @@ def test_student():
 
     r = Radio("model2.yml")
     amber, teal = 0xFABE50, 0x5DCAA5
-    r.lua.execute("SIM.trainer = 1"); r.put("SB", 0, 0.5); has(r.words(), "SB", "Both fly")
-    r.run(3); assert r.around("Both fly") == teal
-    r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Both flying", "S1 Max throttle"); r.fits()
+    r.lua.execute("SIM.trainer = 1"); r.put("SB", 0, 0.5); has(r.words(), "SB", "Student fly")
+    r.run(3); assert r.around("Student fly") == teal
+    r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Student flying", "S1 Max throttle"); r.fits()
     r.lua.execute("SIM.trainer = 2"); r.run(0.5); has(r.words(), "No student")   # cable out
-    assert "Both flying" not in r.words()
-    r.run(3); has(r.words(), "No student"); r.lua.execute("SIM.trainer = 3"); r.run(3); has(r.words(), "Both flying")
-    r.put("SB", -1024, 0.5); has(r.words(), "You fly"); r.run(3)
-    assert "Both flying" not in r.words() and "Air 65 II" in r.words()
-    r = Radio("model2.yml"); r.put("SB", 0, 3); assert r.around("Both fly") == amber, "no student's radio"
+    assert "Student flying" not in r.words()
+    r.run(3); has(r.words(), "No student"); r.lua.execute("SIM.trainer = 3"); r.run(3); has(r.words(), "Student flying")
+    r.put("SB", -1024, 3)
+    assert "Student flying" not in r.words() and "Air 65 II" in r.words()
+    r = Radio("model2.yml"); r.put("SB", 0, 3); assert r.around("Student fly") == amber, "no student's radio"
     return r
 
 
@@ -329,7 +345,7 @@ def test_meteor():
     r = Radio("model1.yml")
     has(r.words(), "Meteor 75", "Max throttle", "25 mW", "100 mW", "200 mW", "Turtle", "Trainer",
         "Headfree", "Style 1")
-    for word in ("Both fly", "Clean view", "Video mW", "Rates"):
+    for word in ("Student fly", "Clean view", "Video mW", "Rates"):
         assert word not in r.words(), word
     r.set("SE", 1024); r.state("ANGL"); r.put("SB", 1024, 3)
     has(r.words(), "200 mW", "Armed")

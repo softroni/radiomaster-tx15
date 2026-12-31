@@ -342,8 +342,10 @@ local function readState(w)
 
   -- Smoothed, so a throttle punch does not call out a low battery
   local v = d.linked and number("RxBt") or 0
-  if v > 2.5 then w.volts = w.volts and w.volts * 0.95 + v * 0.05 or v end
+  if v > 2.5 then w.volts = w.volts and w.volts * 0.95 + v * 0.05 or v
+  elseif v > 0 and not flying then w.volts = nil end   -- the battery was taken off
   d.volts = w.volts
+  d.usb   = not d.volts and v > 0   -- too low for a battery: it runs on the computer's USB
   if d.volts then
     d.pct = clamp((d.volts - c.drone.land) / (c.drone.full - c.drone.land) * 100)
     d.vcolor = d.linked and level(d.volts, c.drone) or DIM
@@ -366,7 +368,7 @@ local function readState(w)
     local pos  = posOf(w.ids[s])
     local name = nameOf(w, s, pos)
     if s == w.names.student and pos == 2 then
-      -- EdgeTX: 1 connected, 3 connected again. Otherwise it ignores the switch: you fly
+      -- EdgeTX: 1 connected, 3 connected again. Otherwise it ignores the switch, and only you fly
       local t = getTrainerStatus()
       d.student = t == 1 or t == 3
       if not d.student then name = "No student" end
@@ -458,13 +460,15 @@ end
 local function heatText(d) return d.heat .. "°C" end
 local function voltText(v) return v and string.format("%.2f", v) or "--" end
 
-local function drawBattery(x, y, w, label, volts, digits, bar, c, back, exact)
+local function drawBattery(x, y, w, label, volts, digits, bar, c, back, exact, none)
   panel(x, y, w, 54, back)
   text(x + 10, y + 5, label, SMLSIZE, DIM)
-  text(x + 10, y + 23, volts and round(exact) .. "%" or "No data", SMLSIZE, DIM)
+  local s = volts and round(exact) .. "%" or none
+  text(x + 10, y + 23, s, SMLSIZE, DIM)
   text(x + w - 10, y + 8, volts and string.format(digits, volts) .. " V" or "--",
        MIDSIZE + RIGHT, (c == ON or not volts) and TEXT or c)
   meter(x + 10, y + 43, w - 20, 5, bar, c or TRACK)
+  return x + 10 + lcd.sizeText(s, SMLSIZE)   -- where that small text ends
 end
 
 local function drawKnobCard(w, r, x, y, cw)
@@ -550,9 +554,10 @@ local function drawSetup(w, d, width, height)
   if w.lastFlight then note = "Last " .. clock(w.lastFlight) .. "    " .. note end
   text(width - 20 - pw, 9, note, SMLSIZE + RIGHT, DIM)
 
-  drawBattery(8, 38, half, "Drone battery", d.volts, "%.2f",
-              glide(w, "drone", d.volts and d.pct or 0, 0), d.vcolor, alive(w, d.alarm), d.pct)
-  if d.heat then text(60, 61, heatText(d), SMLSIZE, d.hcolor) end
+  local x = drawBattery(8, 38, half, "Drone battery", d.volts, "%.2f",
+                        glide(w, "drone", d.volts and d.pct or 0, 0), d.vcolor, alive(w, d.alarm), d.pct,
+                        d.usb and "No battery" or "No data")
+  if d.heat then text(math.max(60, x + 10), 61, heatText(d), SMLSIZE, d.hcolor) end
   drawBattery(right, 38, half, "Radio battery", d.radio, "%.1f",
               glide(w, "radio", d.rpct, 0), d.rcolor, alive(w, d.rcolor), d.rpct)
 
@@ -578,7 +583,7 @@ end
 
 local function drawFlight(w, d, width, height)
   drawWhoop(21, 17, 13, bladeAngle(w, d.linked), d.linked and TEXT or RED)
-  text(42, 7, d.student and "Both flying" or w.model, 0, d.student and AMBER or TEXT)
+  text(42, 7, d.student and "Student flying" or w.model, 0, d.student and AMBER or TEXT)
   text(math.floor(width / 2), 3, d.mode or "", MIDSIZE + CENTER, TEXT)
   pill(width - 8, 6, d.state, d.color)
 

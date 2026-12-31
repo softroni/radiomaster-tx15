@@ -14,7 +14,7 @@
 
 local whoop = {
   SA = { up = "Angle",  mid = "Horizon",    down = "Air" },
-  SB = { up = "You fly", mid = "Both fly",  down = "Turtle" }, student = "SB",
+  SB = { up = "Off",    mid = "Student fly", down = "Turtle" }, student = "SB",
   SC = { up = "Normal", mid = "Headfree",   down = "Set front" },
   SD = { up = "Off",    mid = "Clean view", down = "Trainer" },
   SE = { up = "Safe",   down = "Armed" },
@@ -40,7 +40,7 @@ return {
     ["Air 65 II"] = whoop,
   },
 
-  resting = { ["You fly"] = true, Off = true, Normal = true, Safe = true },  -- not listed in flight
+  resting = { Off = true, Normal = true, Safe = true },  -- not listed in flight
   caution = { Turtle = true, ["No student"] = true },                           -- amber when selected
 
   -- Volts. Same limits as the WhoopHUD widget.
