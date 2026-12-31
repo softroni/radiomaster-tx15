@@ -3,7 +3,7 @@
 -- The host provides host_rect(x,y,w,h,rgb), host_text(x,y,s,px,align,rgb),
 -- host_width(s,px), host_circle(x,y,r,rgb),
 -- host_line(x1,y1,x2,y2,rgb) and host_say(what).
-SIM = { heat = 43, asked = 0, replies = {}, t = 0, val = {}, sensor = {}, link = true, fm = "AIR*" }
+SIM = { logic = {}, heat = 43, asked = 0, replies = {}, t = 0, val = {}, sensor = {}, link = true, fm = "AIR*" }
 LCD_W, LCD_H = 480, 320
 SMLSIZE, MIDSIZE, DBLSIZE, XXLSIZE = 2, 3, 4, 5
 CENTER, RIGHT, CUSTOM_COLOR = 16, 32, 64
@@ -70,6 +70,7 @@ function getValue(id)
   if type(id) == "string" then return SIM.sensor[id] or 0 end
   return SIM.val[id] or -1024
 end
+function getLogicalSwitchValue(i) return SIM.logic[i + 1] or false end
 model = {
   getInfo = function() return { name = SIM.model.name } end,
   getMixesCount = function(ch) return #(SIM.model.mixes[ch + 1] or {}) end,
@@ -77,7 +78,7 @@ model = {
     local m = SIM.model.mixes[ch + 1][i + 1]
     -- As stored, like the radio: ten bits, so -25 is handed out as 999
     return { source = srcId(m.src), weight = m.weight % 1024, offset = m.offset % 1024,
-             multiplex = m.mltpx, switch = 0, curveValue = 0 }
+             multiplex = m.mltpx, switch = m.switch, curveValue = 0 }
   end,
 }
 function loadScript() return CONFIG_CHUNK end

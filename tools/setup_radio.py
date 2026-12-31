@@ -2,17 +2,26 @@
     python tools/setup_radio.py SOURCE DEST     (both hold MODELS/ and RADIO/)
 Running it on settings that already have some or all of the changes is fine.
 
-Air 65 II: SW1-SW5 choose video power on CH11 (S1 only fed that channel, which the
+Air 65 II: SW1-SW4 choose video power on CH11, SW5 is Pit (S1 only fed that channel, which the
 drone ignores), SW6 speaks. Both whoops: a KnobView screen, shown first. Radio: the
 screen stays at one brightness instead of following S2 and going dark when armed."""
 import pathlib, re, sys
 
-# 25 mW sits at the centre because a drone that has not heard the radio yet assumes the
-# centre: it then starts at the lowest power.
-# The radio keeps the last button chosen. But when it restarts its button chip, it can see
-# all of them pressed for a moment, and then the highest number wins: so 25 comes last.
-POWER = [("PIT", -50, (0, 0, 160)), ("400", 50, (200, 0, 0)), ("200", 25, (200, 60, 0)),
-         ("100", -25, (150, 110, 0)), ("25", 0, (0, 120, 0))]
+# Name, CH11 in percent, button colour. The centre is Pit, because that is what a drone
+# assumes until it hears the radio: on the computer with the radio off it stays in Pit.
+# The radio itself sends 25 mW when no button is on. These five values stay distinct in
+# every ExpressLRS switch mode.
+POWER = [("25", -100, (0, 120, 0)), ("100", -50, (150, 110, 0)), ("200", 50, (200, 60, 0)),
+         ("400", 100, (200, 0, 0)), ("PIT", 0, (0, 0, 160))]
+# The radio brings back the last power chosen. But when it restarts its button chip, it can
+# see every button pressed for a moment. Pit is pressed last and clears the others, and being
+# momentary it then lets go by itself: no button is left on, so 25 mW.
+# Pit itself needs one second. It is refused while SW6 is pressed too, as in a glitch, and
+# while a power is chosen. Choosing a power ends it.
+LOGIC = [("AND", "SW10,SW20", "SW30", 0),      # L1
+         ("AND", "SW40,L1", "NONE", 0),        # L2: no power chosen
+         ("AND", "SW52,L2", "SW60", 10),       # L3: Pit held for 1.0 s
+         ("STICKY", "L3,!L2", "NONE", 0)]      # L4: in Pit; the widget shows this one
 BRIGHTNESS = 80   # percent
 
 
@@ -30,11 +39,11 @@ def once(text, old, new):
     return text.replace(old, new)
 
 
-def mix(ch, source, weight):
+def mix(ch, source, weight, how="ADD", switch="NONE"):
     zero = "".join(f"   {k}: 0\n" for k in ("delayUp", "delayDown", "speedUp", "speedDown"))
-    return (f' -\n   destCh: {ch}\n   srcRaw: "{source}"\n   carryTrim: 0\n   mixWarn: 0\n   mltpx: ADD\n'
+    return (f' -\n   destCh: {ch}\n   srcRaw: "{source}"\n   carryTrim: 0\n   mixWarn: 0\n   mltpx: {how}\n'
             f'   delayPrec: 0\n   speedPrec: 0\n   flightModes: 000000000\n   weight: {weight}\n'
-            f'   offset: 0\n   swtch: "NONE"\n{zero}   name: ""\n')
+            f'   offset: 0\n   swtch: "{switch}"\n{zero}   name: ""\n')
 
 
 def button(n, name, kind, group, state, on, off):
@@ -60,21 +69,32 @@ def add_screen(text):
 
 
 def add_power(text):
-    new = "".join(mix(10, f"SW{i}", w) for i, (_, w, _) in enumerate(POWER, 1) if w)
+    # 25 mW, unless a button or Pit replaces it. They never add up to another power
+    new = mix(10, "MAX", POWER[0][1])
+    for i, (_, percent, _) in enumerate(POWER[1:-1], 2):
+        new += mix(10, f"SW{i}", percent, how="REPL", switch=f"SW{i}2")
+    new += mix(10, "MAX", POWER[-1][1], how="REPL", switch=f"L{len(LOGIC)}")
     if new in text:
         return text   # already done: keep the power that is selected now
-    # Exactly one button of the group is on, so CH11 is twice its weight.
-    # -100, -50, 0, 50 and 100% stay distinct in every ExpressLRS switch mode.
     old = "".join(re.findall(r"(?m)^ -\n   destCh: 10\n(?:   .*\n)+", text))
     assert old == mix(10, "P1", 100) or set(re.findall(r'srcRaw: "(.*)"', old)) <= {f"SW{i}" for i in range(1, 6)}
     text = once(text, old, new)
     text = text.replace('   9:\n      swtch: "SW12"\n      func: RGB_LED\n      def: "Bfwrd,0,On"\n', "")
+
+    assert "logicalSw:" not in text, "the model already uses logical switches"
+    logic = "".join(f'   {i}:\n      func: FUNC_{f}\n      def: "{d}"\n      andsw: "{a}"\n      lsPersist: 0\n'
+                    f"      lsState: 0\n      delay: {t}\n      duration: 0\n" for i, (f, d, a, t) in enumerate(LOGIC))
+    text = once(text, "\ncustomFn: \n", f"\nlogicalSw: \n{logic}customFn: \n")
+
     old = re.search(r"(?m)^customSwitches: \n((?: .*\n)+)", text).group(1)
-    new = "".join(button(i, name, "2POS", 1, int(name == "25"), on, (8, 8, 10))
+    was = re.search(r'name: "(25|100|200|400)"\n(?:.*\n){3} +state: 1\n', old)
+    was = was.group(1) if was else "25"
+    new = "".join(button(i, name, "TOGGLE" if name == "PIT" else "2POS", 1, int(name == was), on, (8, 8, 10))
                   for i, (name, _, on) in enumerate(POWER, 1))
     new += button(6, "SAY", "TOGGLE", 0, 0, (200, 200, 200), (0, 24, 16))
-    assert "cfsGroupOn: \n   1:\n      v: 1\n" in text, "group 1 must keep one button on"
-    return once(text, old, new)
+    text = once(text, old, new)
+    # Group 1 may be empty, which is also the only kind that may hold a momentary button
+    return re.sub(r"(?m)^(cfsGroupOn: \n   1:\n      v: )1$", r"\g<1>0", text)
 
 
 def fix_backlight(text):

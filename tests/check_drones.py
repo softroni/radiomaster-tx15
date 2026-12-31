@@ -61,12 +61,19 @@ def main():
                     diffs.append(f"{sw} {pos}: shows {want}, drone does {have or 'nothing'}")
         # SW1-SW5 arrive on AUX7, exactly or rounded, depending on the ExpressLRS mode
         if names.video:
-            for button, (_, weight, _) in zip(names.video.values(), POWER):
-                sent = 1500 + 10.24 * weight
+            for button, (_, percent, _) in zip(names.video.values(), POWER):
+                sent = 1500 + 5.12 * percent
                 for us in (sent, elrs_rounded(sent)):
                     got = [labels[int(p) - 1] for ch, p, a, b in vtx if ch == "6" and int(a) <= us < int(b)]
                     if [g.lower() for g in got] != [button.lower()]:
                         diffs.append(f"video button {button} ({us:.0f} us): drone does {got or 'nothing'}")
+            # Without a radio the drone assumes 1500 us, checked above as the Pit button. It must
+            # also start that way, and keep the last power when the signal is lost in the air
+            start = re.search(r"(?m)^set vtx_power = (\d+)", text)
+            if not start or labels[int(start.group(1)) - 1] != "PIT":
+                diffs.append("the drone does not start in Pit")
+            if re.search(r"(?m)^rxfail 10 (?!h)", text):
+                diffs.append("losing the signal would change the video power")
         wanted = {"Rates": ("12", "rate profile"), "LEDs": ("30", "LED profile")}[names.S2.label]
         if not re.search(rf"(?m)^adjrange \d+ \d+ 7 \d+ \d+ {wanted[0]} 7 ", text):
             diffs.append(f"S2 does not select the {wanted[1]}")

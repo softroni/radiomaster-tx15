@@ -17,10 +17,9 @@ def to_lua(text):
     mixes = {}
     for item in re.split(r"(?m)^ -\s*$", section(text, "mixData"))[1:]:
         d = dict(re.findall(r"(?m)^\s+(\w+): *(.*?)\s*$", item))
-        # The simulator has no conditional mixes; fail rather than show them wrongly.
-        assert d["swtch"] == '"NONE"', f"conditional mix not supported: {d}"
         mixes.setdefault(int(d["destCh"]), []).append(
-            f'{{src={d["srcRaw"]},weight={d["weight"]},offset={d["offset"]},mltpx={MLTPX[d["mltpx"]]}}}')
+            f'{{src={d["srcRaw"]},weight={d["weight"]},offset={d["offset"]},mltpx={MLTPX[d["mltpx"]]},'
+            f'switch={int(d["swtch"] != chr(34) + "NONE" + chr(34))}}}')
     name = re.search(r'(?m)^header:\s*\n\s+name: "([^"]*)"', text).group(1)
     chans = ",".join(f"[{c + 1}]={{{','.join(v)}}}" for c, v in sorted(mixes.items()))
     return f"{{name={quote(name)},mixes={{{chans}}}}}"

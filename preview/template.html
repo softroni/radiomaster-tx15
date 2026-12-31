@@ -25,7 +25,7 @@ input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--lit)}
 .radio button[aria-pressed=true]{background:var(--lit);color:var(--on);font-weight:700}
 #sw{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
 #sw button{display:block;width:100%;margin-top:3px}
-#keys[hidden]{display:none}#keys:not([hidden]){display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:14px}
+#keys[hidden]{display:none}#k-4{touch-action:none;user-select:none;-webkit-user-select:none}#keys:not([hidden]){display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:14px}
 fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:auto}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:30px}
 .row button,select{min-height:44px;border:0;border-radius:8px;padding:0 14px;background:var(--ink);color:#fff;cursor:pointer}
@@ -37,7 +37,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
 @media(max-width:520px){.radio{border-radius:22px;padding:12px}#sw,#keys{grid-template-columns:repeat(3,1fr)}.knobs,.live{grid-template-columns:1fr}.row label{margin-left:0}}
 </style></head><body><main>
 <h1>KnobView</h1>
-<p>Flip SE down to arm and watch the drone take off into the flight view. This is the widget's real code with your radio's own models. The Meteor 75 shows what it does today, until it gets the same setup as the Air 65 II.</p>
+<p>Flip SE down to arm and watch the drone take off into the flight view. SW1 to SW4 choose video power; hold SW5 for one second for Pit. This is the widget's real code with your radio's own models. The Meteor 75 shows what it does today, until it gets the same setup as the Air 65 II.</p>
 <div class="radio">
  <div class="knobs">
   <label for="s1"><i class="dial" id="d1"></i>S1<input type="range" id="s1" min="-1024" max="1024" value="430"></label>
@@ -82,19 +82,19 @@ const VOICE={'angmod.wav':'angle mode','fm-hor.wav':'flight mode horizon','airmo
 let said=[],saidAt=0
 window.host_say=s=>{const now=performance.now();if(now-saidAt>1500)said=[];saidAt=now;said.push(VOICE[s]||s);$('say').textContent='Radio says: “'+said.join(', ')+'”'}
 const lua=s=>fengari.load(s)()
-const SW=['SA','SB','SC','SD','SE','SF'],P=['Up','Mid','Down'],V=[-1024,0,1024],KEYS=['Pit','400','200','100','25']
+const SW=['SA','SB','SC','SD','SE','SF'],P=['Up','Mid','Down'],V=[-1024,0,1024],KEYS=['25','100','200','400','Pit']
 const pos={SA:0,SB:0,SC:0,SD:0,SE:0,SF:0}
-let key=4,link=true,ok=false
+let key=0,pit=false,holding=0,link=true,ok=false
 const fail=e=>{$('err').textContent='The preview stopped: '+(e&&e.message||e)}
 const safe=f=>(...a)=>{try{return f(...a)}catch(e){ok=false;fail(e)}}
 const set=(n,v)=>lua(`SIM.set("${n}",${v})`)
 const draw=()=>{
  $('sw').innerHTML=SW.map(s=>`<fieldset><legend>${s}</legend>${P.map((p,i)=>(s=='SE'||s=='SF')&&i==1?'':`<button id="${s}-${i}" data-s="${s}" data-p="${i}" aria-pressed="${pos[s]==i}">${s=='SF'?(i?'Hold':'Off'):p}</button>`).join('')}</fieldset>`).join('')
- $('keys').innerHTML=KEYS.map((k,i)=>`<button id="k-${i}" data-k="${i}" aria-pressed="${key==i}">SW${i+1} ${k}</button>`).join('')+'<button id="talk">SW6 Speak</button>'}
+ $('keys').innerHTML=KEYS.map((k,i)=>`<button id="k-${i}" data-k="${i}" aria-pressed="${key==i}">SW${i+1} ${i==4?'Hold: Pit':k}</button>`).join('')+'<button id="talk">SW6 Speak</button>'}
 const state=()=>{
  for(const k of[1,2]){const v=+$('s'+k).value;set('s'+k,v);$('d'+k).style.transform=`rotate(${v/1024*140}deg)`}
  for(const s of SW)set(s,V[pos[s]])
- KEYS.forEach((_,i)=>set('SW'+(i+1),i==key?1024:-1024))
+ KEYS.forEach((_,i)=>set('SW'+(i+1),i==key?1024:-1024));lua(`SIM.logic[4]=${pit}`)
  const v=+$('volts').value,t=+$('temp').value,q=+$('lq').value,x=+$('tx').value
  $('o-volts').textContent=v.toFixed(2)+' V';$('o-temp').textContent=t+' °C';$('o-lq').textContent=q+'%';$('o-tx').textContent=x.toFixed(1)+' V'
  lua(`SIM.link=${link};SIM.heat=${link?t:'nil'};SIM.fm="${['ANGL','HOR','AIR'][pos.SA]+(pos.SE==2?'':'*')}"
@@ -111,7 +111,17 @@ $('try').addEventListener('click',safe(e=>{const s=SCENES[e.target.id];if(!s)ret
 $('sw').addEventListener('click',safe(e=>{const b=e.target.closest('button');if(!b)return;pos[b.dataset.s]=+b.dataset.p;draw();$(b.id).focus();state()}))
 $('keys').addEventListener('click',safe(e=>{const b=e.target.closest('button');if(!b)return
  if(b.id=='talk'){set('SW6',1024);lua('W.refresh(ctx)');set('SW6',-1024);return}
- key=+b.dataset.k;draw();$(b.id).focus();state()}))
+ const k=+b.dataset.k;if(k==4)return
+ key=k==key?-1:k;pit=false;marks()}))
+// Like the radio: Pit is on only while pressed, clears the others, and starts after one second
+const marks=()=>{KEYS.forEach((_,i)=>$('k-'+i).setAttribute('aria-pressed',i==key));state()}
+const hold=safe(()=>{if(holding)return;key=4;marks();holding=setTimeout(safe(()=>{pit=true;state()}),1000)})
+const letGo=safe(()=>{if(!holding)return;clearTimeout(holding);holding=0;key=-1;marks()})
+const onPit=f=>e=>{if(e.target.closest('#k-4')&&(!e.key||e.key==' '||e.key=='Enter')){if(e.key)e.preventDefault();f()}}
+$('keys').addEventListener('pointerdown',onPit(hold));$('keys').addEventListener('keydown',onPit(hold))
+$('keys').addEventListener('contextmenu',e=>{if(e.target.closest('#k-4'))e.preventDefault()})
+for(const t of['pointerup','pointercancel','blur'])addEventListener(t,letGo)
+$('keys').addEventListener('keyup',onPit(letGo))
 for(const i of['s1','s2','volts','temp','lq','tx'])$(i).addEventListener('input',safe(state))
 $('model').addEventListener('change',safe(boot))
 $('move').checked=!matchMedia('(prefers-reduced-motion: reduce)').matches

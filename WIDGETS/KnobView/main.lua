@@ -21,6 +21,7 @@ local RESCAN    = 500    -- 5 s, in 10 ms ticks
 local HOT       = 150    -- show a moved control large for 1.5 s
 local REPEAT    = 1000   -- repeat the "land now" warning every 10 s
 local SWAP      = 80     -- take-off and landing, 0.8 s
+local PIT_HOLD  = 100    -- SW5 must be held for 1 s, see tools/setup_radio.py
 local EDGE      = 15     -- opening and closing of the "moved" banner
 local MIN_FLIGHT = 5     -- seconds; shorter is not a flight
 local ASK       = 1000   -- on the ground, ask the drone for its temperature every 10 s
@@ -368,8 +369,14 @@ local function readState(w)
     end
   end
   if w.video then
-    for i, id in ipairs(w.video) do if posOf(id) == 3 then d.power = i end end
-    if d.power then watch(w, "Video", d.power, w.names.video[d.power]) end
+    d.power = 1                                    -- also when no button is on
+    for i = 2, #w.video - 1 do if posOf(w.video[i]) == 3 then d.power = i end end
+    if getLogicalSwitchValue(w.names.pit - 1) then d.power, w.hold = #w.video, nil
+    elseif posOf(w.video[#w.video]) == 3 then
+      w.hold = w.hold or now
+      d.hold = math.min(1, (now - w.hold) / PIT_HOLD)
+    else w.hold = nil end
+    watch(w, "Video", d.power, w.names.video[d.power])
   end
   return d
 end
@@ -492,13 +499,14 @@ local function drawVideo(w, d, x, y, width, h)
   local mid = y + math.floor((h - 16) / 2)
   text(x + 10, mid, "Video mW", SMLSIZE, DIM)
   local sw = math.floor((width - 84) / #w.video)
-  local at = d.power and glide(w, "Video", d.power) or 0
-  if d.power then
-    -- Pit in the air means no picture
-    local c = (isHot(w, "Video") or (w.flying and d.power == 1)) and AMBER or ON
-    panel(x + 80 + round((at - 1) * sw), y + 5, sw - 4, h - 10, c)
-  end
+  local at = glide(w, "Video", d.power)
+  -- Pit in the air means no picture
+  local c  = (isHot(w, "Video") or (w.flying and d.power == #w.video)) and AMBER or ON
+  panel(x + 80 + round((at - 1) * sw), y + 5, sw - 4, h - 10, c)
+  -- Holding the Pit button fills a bar under its name
+  if d.hold then fill(x + 80 + (#w.video - 1) * sw, y + h - 8, math.max(2, round((sw - 4) * d.hold)), 3, AMBER) end
   for i, label in ipairs(w.names.video) do
+    if i == #w.video and d.power ~= i then label = "Hold: " .. label end
     text(x + 80 + (i - 1) * sw + math.floor((sw - 4) / 2), mid - 2, label, CENTER,
          math.abs(at - i) < 0.5 and ONTEXT or DIM)
   end
@@ -665,7 +673,7 @@ local function setup(w)
   w.last, w.hot, w.pop, w.map, w.next = {}, {}, nil, nil, nil
   w.at, w.decay, w.drawn, w.swap = {}, 1, nil, nil
   w.buttons, w.video, w.talk, w.talkPos = nil, nil, nil, nil
-  w.ready, w.armAt = nil, nil
+  w.ready, w.armAt, w.hold = nil, nil, nil
   for _, p in ipairs(POTS) do
     local f = getFieldInfo(p[2])
     if f then w.ids[p[1]] = f.id; w.pots[#w.pots + 1] = p[1] end
@@ -696,10 +704,9 @@ end
 local function tick(w)
   scanStep(w)
   if not w.map then return nil end
-  -- Use the buttons only when the model really sends them to the drone. The last one is
-  -- not in the mixes: 25 mW is what is left when no other button is on.
+  -- Use the buttons only when the model really sends them to the drone
   local b = w.buttons
-  if b and w.map.used[b[1]] and w.map.used[b[4]] then
+  if b and w.map.used[b[2]] and w.map.used[b[4]] then
     w.video, w.talk = { b[1], b[2], b[3], b[4], b[5] }, b[6]
   end
   w.knobs = {}

@@ -25,7 +25,7 @@ input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--lit)}
 .radio button[aria-pressed=true]{background:var(--lit);color:var(--on);font-weight:700}
 #sw{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
 #sw button{display:block;width:100%;margin-top:3px}
-#keys[hidden]{display:none}#keys:not([hidden]){display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:14px}
+#keys[hidden]{display:none}#k-4{touch-action:none;user-select:none;-webkit-user-select:none}#keys:not([hidden]){display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:14px}
 fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:auto}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:30px}
 .row button,select{min-height:44px;border:0;border-radius:8px;padding:0 14px;background:var(--ink);color:#fff;cursor:pointer}
@@ -37,7 +37,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
 @media(max-width:520px){.radio{border-radius:22px;padding:12px}#sw,#keys{grid-template-columns:repeat(3,1fr)}.knobs,.live{grid-template-columns:1fr}.row label{margin-left:0}}
 </style></head><body><main>
 <h1>KnobView</h1>
-<p>Flip SE down to arm and watch the drone take off into the flight view. This is the widget's real code with your radio's own models. The Meteor 75 shows what it does today, until it gets the same setup as the Air 65 II.</p>
+<p>Flip SE down to arm and watch the drone take off into the flight view. SW1 to SW4 choose video power; hold SW5 for one second for Pit. This is the widget's real code with your radio's own models. The Meteor 75 shows what it does today, until it gets the same setup as the Air 65 II.</p>
 <div class="radio">
  <div class="knobs">
   <label for="s1"><i class="dial" id="d1"></i>S1<input type="range" id="s1" min="-1024" max="1024" value="430"></label>
@@ -67,7 +67,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
 -- The host provides host_rect(x,y,w,h,rgb), host_text(x,y,s,px,align,rgb),
 -- host_width(s,px), host_circle(x,y,r,rgb),
 -- host_line(x1,y1,x2,y2,rgb) and host_say(what).
-SIM = { heat = 43, asked = 0, replies = {}, t = 0, val = {}, sensor = {}, link = true, fm = "AIR*" }
+SIM = { logic = {}, heat = 43, asked = 0, replies = {}, t = 0, val = {}, sensor = {}, link = true, fm = "AIR*" }
 LCD_W, LCD_H = 480, 320
 SMLSIZE, MIDSIZE, DBLSIZE, XXLSIZE = 2, 3, 4, 5
 CENTER, RIGHT, CUSTOM_COLOR = 16, 32, 64
@@ -134,6 +134,7 @@ function getValue(id)
   if type(id) == "string" then return SIM.sensor[id] or 0 end
   return SIM.val[id] or -1024
 end
+function getLogicalSwitchValue(i) return SIM.logic[i + 1] or false end
 model = {
   getInfo = function() return { name = SIM.model.name } end,
   getMixesCount = function(ch) return #(SIM.model.mixes[ch + 1] or {}) end,
@@ -141,7 +142,7 @@ model = {
     local m = SIM.model.mixes[ch + 1][i + 1]
     -- As stored, like the radio: ten bits, so -25 is handed out as 999
     return { source = srcId(m.src), weight = m.weight % 1024, offset = m.offset % 1024,
-             multiplex = m.mltpx, switch = 0, curveValue = 0 }
+             multiplex = m.mltpx, switch = m.switch, curveValue = 0 }
   end,
 }
 function loadScript() return CONFIG_CHUNK end
@@ -153,8 +154,9 @@ function loadScript() return CONFIG_CHUNK end
 --
 -- Switch: { up = "...", mid = "...", down = "..." }  (about 10 letters each)
 -- Knob:   { label = "...", steps = { low, middle, high } }
--- video:  names for the buttons SW1 to SW5, shown only when they are set up. 25 comes last
---         because that is where the radio lands if its buttons glitch (tools/setup_radio.py).
+-- video:  names for the buttons SW1 to SW5, shown only when they are set up. The first is
+--         also what the radio sends when no button is on. The last is Pit, which needs a
+--         one-second hold; pit is the logical switch that is on in Pit (tools/setup_radio.py).
 -- A switch with no names shows "?" if it is sent to the drone, "-" if not.
 
 local whoop = {
@@ -165,7 +167,7 @@ local whoop = {
   SE = { up = "Safe",   down = "Armed" },
   SF = { up = "Off",    down = "Beeper" },
   S2 = { label = "Rates", steps = { "Soft", "Normal", "Fast" } },
-  video = { "Pit", "400", "200", "100", "25" },
+  video = { "25", "100", "200", "400", "Pit" }, pit = 4,
 }
 
 -- What the Meteor does today. Use `whoop` for it once that drone has the same setup.
@@ -225,6 +227,7 @@ local RESCAN    = 500    -- 5 s, in 10 ms ticks
 local HOT       = 150    -- show a moved control large for 1.5 s
 local REPEAT    = 1000   -- repeat the "land now" warning every 10 s
 local SWAP      = 80     -- take-off and landing, 0.8 s
+local PIT_HOLD  = 100    -- SW5 must be held for 1 s, see tools/setup_radio.py
 local EDGE      = 15     -- opening and closing of the "moved" banner
 local MIN_FLIGHT = 5     -- seconds; shorter is not a flight
 local ASK       = 1000   -- on the ground, ask the drone for its temperature every 10 s
@@ -572,8 +575,14 @@ local function readState(w)
     end
   end
   if w.video then
-    for i, id in ipairs(w.video) do if posOf(id) == 3 then d.power = i end end
-    if d.power then watch(w, "Video", d.power, w.names.video[d.power]) end
+    d.power = 1                                    -- also when no button is on
+    for i = 2, #w.video - 1 do if posOf(w.video[i]) == 3 then d.power = i end end
+    if getLogicalSwitchValue(w.names.pit - 1) then d.power, w.hold = #w.video, nil
+    elseif posOf(w.video[#w.video]) == 3 then
+      w.hold = w.hold or now
+      d.hold = math.min(1, (now - w.hold) / PIT_HOLD)
+    else w.hold = nil end
+    watch(w, "Video", d.power, w.names.video[d.power])
   end
   return d
 end
@@ -696,13 +705,14 @@ local function drawVideo(w, d, x, y, width, h)
   local mid = y + math.floor((h - 16) / 2)
   text(x + 10, mid, "Video mW", SMLSIZE, DIM)
   local sw = math.floor((width - 84) / #w.video)
-  local at = d.power and glide(w, "Video", d.power) or 0
-  if d.power then
-    -- Pit in the air means no picture
-    local c = (isHot(w, "Video") or (w.flying and d.power == 1)) and AMBER or ON
-    panel(x + 80 + round((at - 1) * sw), y + 5, sw - 4, h - 10, c)
-  end
+  local at = glide(w, "Video", d.power)
+  -- Pit in the air means no picture
+  local c  = (isHot(w, "Video") or (w.flying and d.power == #w.video)) and AMBER or ON
+  panel(x + 80 + round((at - 1) * sw), y + 5, sw - 4, h - 10, c)
+  -- Holding the Pit button fills a bar under its name
+  if d.hold then fill(x + 80 + (#w.video - 1) * sw, y + h - 8, math.max(2, round((sw - 4) * d.hold)), 3, AMBER) end
   for i, label in ipairs(w.names.video) do
+    if i == #w.video and d.power ~= i then label = "Hold: " .. label end
     text(x + 80 + (i - 1) * sw + math.floor((sw - 4) / 2), mid - 2, label, CENTER,
          math.abs(at - i) < 0.5 and ONTEXT or DIM)
   end
@@ -869,7 +879,7 @@ local function setup(w)
   w.last, w.hot, w.pop, w.map, w.next = {}, {}, nil, nil, nil
   w.at, w.decay, w.drawn, w.swap = {}, 1, nil, nil
   w.buttons, w.video, w.talk, w.talkPos = nil, nil, nil, nil
-  w.ready, w.armAt = nil, nil
+  w.ready, w.armAt, w.hold = nil, nil, nil
   for _, p in ipairs(POTS) do
     local f = getFieldInfo(p[2])
     if f then w.ids[p[1]] = f.id; w.pots[#w.pots + 1] = p[1] end
@@ -900,10 +910,9 @@ end
 local function tick(w)
   scanStep(w)
   if not w.map then return nil end
-  -- Use the buttons only when the model really sends them to the drone. The last one is
-  -- not in the mixes: 25 mW is what is left when no other button is on.
+  -- Use the buttons only when the model really sends them to the drone
   local b = w.buttons
-  if b and w.map.used[b[1]] and w.map.used[b[4]] then
+  if b and w.map.used[b[2]] and w.map.used[b[4]] then
     w.video, w.talk = { b[1], b[2], b[3], b[4], b[5] }, b[6]
   end
   w.knobs = {}
@@ -939,8 +948,8 @@ end
 return { name = "KnobView", options = {}, create = create, update = update,
          refresh = refresh, background = background }
 </script>
-<script type="text/plain" id="lua-models">{{name="Meteor 75",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0},{src="P1",weight=25,offset=75,mltpx=1},{src="P1",weight=25,offset=-25,mltpx=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0}},[11]={{src="P1",weight=100,offset=0,mltpx=0}},[12]={{src="P2",weight=100,offset=0,mltpx=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0}}}},
-{name="Air 65 II",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0},{src="P1",weight=25,offset=75,mltpx=1},{src="P1",weight=25,offset=-25,mltpx=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0}},[11]={{src="SW1",weight=-50,offset=0,mltpx=0},{src="SW2",weight=50,offset=0,mltpx=0},{src="SW3",weight=25,offset=0,mltpx=0},{src="SW4",weight=-25,offset=0,mltpx=0}},[12]={{src="P2",weight=100,offset=0,mltpx=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0}}}}}</script>
+<script type="text/plain" id="lua-models">{{name="Meteor 75",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0,switch=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0,switch=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0,switch=0},{src="P1",weight=25,offset=75,mltpx=1,switch=0},{src="P1",weight=25,offset=-25,mltpx=0,switch=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0,switch=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0,switch=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0,switch=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0,switch=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0,switch=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0,switch=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0,switch=0}},[11]={{src="P1",weight=100,offset=0,mltpx=0,switch=0}},[12]={{src="P2",weight=100,offset=0,mltpx=0,switch=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0,switch=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0,switch=0}}}},
+{name="Air 65 II",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0,switch=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0,switch=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0,switch=0},{src="P1",weight=25,offset=75,mltpx=1,switch=0},{src="P1",weight=25,offset=-25,mltpx=0,switch=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0,switch=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0,switch=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0,switch=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0,switch=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0,switch=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0,switch=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0,switch=0}},[11]={{src="MAX",weight=-100,offset=0,mltpx=0,switch=0},{src="SW2",weight=-50,offset=0,mltpx=2,switch=1},{src="SW3",weight=50,offset=0,mltpx=2,switch=1},{src="SW4",weight=100,offset=0,mltpx=2,switch=1},{src="MAX",weight=0,offset=0,mltpx=2,switch=1}},[12]={{src="P2",weight=100,offset=0,mltpx=0,switch=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0,switch=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0,switch=0}}}}}</script>
 <script src="https://cdn.jsdelivr.net/npm/fengari-web@0.1.4/dist/fengari-web.js"></script>
 <script>{
 const $=i=>document.getElementById(i),src=i=>$('lua-'+i).textContent
@@ -957,19 +966,19 @@ const VOICE={'angmod.wav':'angle mode','fm-hor.wav':'flight mode horizon','airmo
 let said=[],saidAt=0
 window.host_say=s=>{const now=performance.now();if(now-saidAt>1500)said=[];saidAt=now;said.push(VOICE[s]||s);$('say').textContent='Radio says: “'+said.join(', ')+'”'}
 const lua=s=>fengari.load(s)()
-const SW=['SA','SB','SC','SD','SE','SF'],P=['Up','Mid','Down'],V=[-1024,0,1024],KEYS=['Pit','400','200','100','25']
+const SW=['SA','SB','SC','SD','SE','SF'],P=['Up','Mid','Down'],V=[-1024,0,1024],KEYS=['25','100','200','400','Pit']
 const pos={SA:0,SB:0,SC:0,SD:0,SE:0,SF:0}
-let key=4,link=true,ok=false
+let key=0,pit=false,holding=0,link=true,ok=false
 const fail=e=>{$('err').textContent='The preview stopped: '+(e&&e.message||e)}
 const safe=f=>(...a)=>{try{return f(...a)}catch(e){ok=false;fail(e)}}
 const set=(n,v)=>lua(`SIM.set("${n}",${v})`)
 const draw=()=>{
  $('sw').innerHTML=SW.map(s=>`<fieldset><legend>${s}</legend>${P.map((p,i)=>(s=='SE'||s=='SF')&&i==1?'':`<button id="${s}-${i}" data-s="${s}" data-p="${i}" aria-pressed="${pos[s]==i}">${s=='SF'?(i?'Hold':'Off'):p}</button>`).join('')}</fieldset>`).join('')
- $('keys').innerHTML=KEYS.map((k,i)=>`<button id="k-${i}" data-k="${i}" aria-pressed="${key==i}">SW${i+1} ${k}</button>`).join('')+'<button id="talk">SW6 Speak</button>'}
+ $('keys').innerHTML=KEYS.map((k,i)=>`<button id="k-${i}" data-k="${i}" aria-pressed="${key==i}">SW${i+1} ${i==4?'Hold: Pit':k}</button>`).join('')+'<button id="talk">SW6 Speak</button>'}
 const state=()=>{
  for(const k of[1,2]){const v=+$('s'+k).value;set('s'+k,v);$('d'+k).style.transform=`rotate(${v/1024*140}deg)`}
  for(const s of SW)set(s,V[pos[s]])
- KEYS.forEach((_,i)=>set('SW'+(i+1),i==key?1024:-1024))
+ KEYS.forEach((_,i)=>set('SW'+(i+1),i==key?1024:-1024));lua(`SIM.logic[4]=${pit}`)
  const v=+$('volts').value,t=+$('temp').value,q=+$('lq').value,x=+$('tx').value
  $('o-volts').textContent=v.toFixed(2)+' V';$('o-temp').textContent=t+' °C';$('o-lq').textContent=q+'%';$('o-tx').textContent=x.toFixed(1)+' V'
  lua(`SIM.link=${link};SIM.heat=${link?t:'nil'};SIM.fm="${['ANGL','HOR','AIR'][pos.SA]+(pos.SE==2?'':'*')}"
@@ -986,7 +995,17 @@ $('try').addEventListener('click',safe(e=>{const s=SCENES[e.target.id];if(!s)ret
 $('sw').addEventListener('click',safe(e=>{const b=e.target.closest('button');if(!b)return;pos[b.dataset.s]=+b.dataset.p;draw();$(b.id).focus();state()}))
 $('keys').addEventListener('click',safe(e=>{const b=e.target.closest('button');if(!b)return
  if(b.id=='talk'){set('SW6',1024);lua('W.refresh(ctx)');set('SW6',-1024);return}
- key=+b.dataset.k;draw();$(b.id).focus();state()}))
+ const k=+b.dataset.k;if(k==4)return
+ key=k==key?-1:k;pit=false;marks()}))
+// Like the radio: Pit is on only while pressed, clears the others, and starts after one second
+const marks=()=>{KEYS.forEach((_,i)=>$('k-'+i).setAttribute('aria-pressed',i==key));state()}
+const hold=safe(()=>{if(holding)return;key=4;marks();holding=setTimeout(safe(()=>{pit=true;state()}),1000)})
+const letGo=safe(()=>{if(!holding)return;clearTimeout(holding);holding=0;key=-1;marks()})
+const onPit=f=>e=>{if(e.target.closest('#k-4')&&(!e.key||e.key==' '||e.key=='Enter')){if(e.key)e.preventDefault();f()}}
+$('keys').addEventListener('pointerdown',onPit(hold));$('keys').addEventListener('keydown',onPit(hold))
+$('keys').addEventListener('contextmenu',e=>{if(e.target.closest('#k-4'))e.preventDefault()})
+for(const t of['pointerup','pointercancel','blur'])addEventListener(t,letGo)
+$('keys').addEventListener('keyup',onPit(letGo))
 for(const i of['s1','s2','volts','temp','lq','tx'])$(i).addEventListener('input',safe(state))
 $('model').addEventListener('change',safe(boot))
 $('move').checked=!matchMedia('(prefers-reduced-motion: reduce)').matches

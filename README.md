@@ -33,8 +33,19 @@ says that one reading is late. "Telemetry lost" and the signal warnings still sp
 Install: copy `WIDGETS/KnobView` to `/WIDGETS/` on the radio, then add it to a
 full-screen layout from the screen settings.
 
-Video power is on SW1 to SW5: Pit, 400, 200, 100, 25 mW. The radio comes back with the last
-one chosen. If its buttons glitch while it starts, the highest number wins, which is 25.
+Video power is on SW1 to SW5: 25, 100, 200, 400 mW and Pit. The radio comes back with the last
+power chosen. With no button on it sends 25: that is also where a glitch in the radio's button
+chip ends (it can see every button pressed for a moment), and where a tap on Pit or a second
+press on the chosen power goes. Pit needs a one-second hold, ends when you choose a power, and
+is never on after a restart.
+
+The drone starts in Pit and stays there until it hears the radio, so there is no video while it
+is on the computer. To see the picture there, for example to change the OSD, turn the radio on.
+If the signal is lost in the air, the drone keeps the last power. `tests/check_drones.py` checks
+that the drone's settings fit the radio's.
+
+`tests/buttons.py` is a copy of the radio firmware's button logic, used to test this with the
+model's own settings.
 
 The radio's own settings (video power buttons, KnobView screen, steady brightness) are made
 from a copy of its card, then written and read back:

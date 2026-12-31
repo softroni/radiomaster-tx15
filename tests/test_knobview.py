@@ -3,11 +3,12 @@ import glob, pathlib, re, sys
 from concurrent.futures import ProcessPoolExecutor
 from lupa.lua53 import LuaRuntime
 from PIL import ImageFont
-from models import section, to_lua
+from buttons import NAMES, Buttons
+from models import to_lua
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-from setup_radio import planned
+from setup_radio import POWER, planned
 MODELS = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else \
     pathlib.Path(sorted(glob.glob(str(ROOT / "backup/TX15MAX-*/MODELS")))[-1])
 SETTINGS = planned(MODELS.parent)
@@ -53,7 +54,7 @@ class Radio:
             assert(ok, err)
             return n
           end""")
-        self.set("SW5", 1024)
+        self.set("SW1", 1024)
         self.sensors(RxBt=4.28, RQly=98)
         self.lua.globals().SIM.sensor["tx-voltage"] = 7.9
         self.run(1)
@@ -112,7 +113,7 @@ def test_setup():
     r = Radio("model2.yml")
     has(r.words(), "Safe", "Drone battery", "4.28 V", "93%", "7.9 V", "80%", "Max throttle", "Rates",
         "Angle", "Horizon", "Air", "Flight log", "Turtle", "Headfree", "Set front", "Clean view",
-        "Trainer", "Armed", "Beeper", "Pit", "25", "100", "200", "400")
+        "Trainer", "Armed", "Beeper", "Hold: Pit", "25", "100", "200", "400")
     # S1 multiplies throttle: the cap must match the mix, 50% to 100%
     for raw, want in ((-1024, "50%"), (0, "75%"), (1024, "100%")):
         has(r.put("s1", raw), want)
@@ -220,29 +221,60 @@ def test_heat():
 
 
 def test_power():
-    """Each button sends its own power, and a glitch in the radio's buttons ends at 25."""
+    """The model's own button settings, run through a copy of the firmware's button logic."""
     text = SETTINGS["MODELS/model2.yml"]
-    buttons = re.findall(r'(?m)^   (SW\d):\n +name: "(\w+)"\n +type: (\w+)\n +group: (\d)\n +start: (\w+)',
-                         section(text, "customSwitches"))
-    group = [b for b in buttons if b[3] == "1"]
-    assert all(b[4] == "START_PREVIOUS" for b in group), "a normal start keeps the last choice"
-    weights = dict(re.findall(r'destCh: 10\n +srcRaw: "(SW\d)"(?:\n +.*?)*?\n +weight: (-?\d+)', text))
-    sent = lambda on: sum(int(w) * (1 if sw == on else -1) for sw, w in weights.items())
-    assert {b[1]: sent(b[0]) for b in group} == {"PIT": -100, "100": -50, "25": 0, "200": 50, "400": 100}
-    # evalFunctionSwitches in EdgeTX: every pressed button turns the others in its group off
-    on = {b[0]: b[1] == "400" for b in buttons}
-    for name, *_, g, _ in buttons:
-        if g == "1":
-            on.update({b[0]: b[0] == name for b in group})
-    assert [b[1] for b in group if on[b[0]]] == ["25"], on
-    # The screen names them in the same order
+    P25, P100, P200, P400, PIT = (percent for _, percent, _ in POWER)
+    assert PIT == 0, "a drone that hears no radio assumes the centre, and must be in Pit"
+    b = Buttons(text)
+    every = (("SW1", P25), ("SW2", P100), ("SW3", P200), ("SW4", P400))
+    for name, power in every:
+        b.press(name); assert b.sent() == power, (name, b.sent())
+        b.start(); assert b.sent() == power, f"{name}: a restart keeps the last choice"
+    # A glitch presses every button, for a moment or for longer, from any state
+    for name, _ in every:
+        for seconds in (0.1, 0.5, 1, 5):
+            b.press(name); b.glitch(seconds); after = {b.sent()}
+            for _ in range(30): b.wait(0.1); after.add(b.sent())
+            assert after == {P25}, (name, seconds, after)
+            b.start(); assert b.sent() == P25
+    b.press("SW4"); b.down = set(NAMES); b.evaluate(); b.start()   # glitch while starting
+    assert b.sent() == P25
+    # Pit: a second's hold, then any power ends it. A tap or Speak never starts it
+    b.press("SW4"); b.press("SW5"); assert b.sent() == P25, "a tap leaves 25, never no picture"
+    for name, power in every:
+        b.press("SW5", seconds=1.3); assert b.sent() == PIT
+        b.wait(5); assert b.sent() == PIT
+        b.press("SW6", seconds=2); assert b.sent() == PIT, "Speak leaves it alone"
+        b.press(name); assert b.sent() == power, (name, b.sent())
+        b.wait(5); assert b.sent() == power
+    b.press("SW6", seconds=3); assert b.sent() == P400
+    b.press("SW5", seconds=1.3); b.start(); assert b.sent() == P25, "never starts in Pit"
+    # While one button takes over from another, both can be on: never a third power
+    for one, p1 in every:
+        for two, p2 in every:
+            b.on = {n: n in (one, two) for n in NAMES}
+            assert b.sent() in (p1, p2), (one, two, b.sent())
+    b.start(); b.press("SW4")
+    # Two buttons at once: a power held or pressed together with Pit is never Pit
+    b.press("SW4"); b.down = {"SW5"}; b.wait(0.2); b.press("SW3"); b.down = set(); b.wait(3)
+    assert b.sent() == P200, b.sent()
+
+    # The screen shows the same
     r = Radio("model2.yml")
-    shown = [t[2] for t in sorted(r.texts) if t[2] in ("Pit", "25", "100", "200", "400")]
-    assert [s.upper() for s in shown] == [b[1] for b in group], shown
-    for b, label in zip(group, shown):
-        for other in group: r.set(other[0], -1024)
-        r.put(b[0], 1024, 3)
-        assert r.around(label) == 0x5DCAA5, label
+    teal, amber = 0x5DCAA5, 0xFABE50
+    lit = lambda: next(t[2] for t in r.texts if t[2] in ("25", "100", "200", "400", "Pit")
+                       and t[3] == 16 and t[5] == 0x042822)
+    assert [t[2] for t in sorted(r.texts) if t[2] in ("25", "100", "200", "400", "Hold: Pit")] == \
+        ["25", "100", "200", "400", "Hold: Pit"], r.words()
+    for i, label in enumerate(("25", "100", "200", "400"), 1):
+        for n in range(1, 6): r.set(f"SW{n}", 1024 if n == i else -1024)
+        r.run(3); assert lit() == label and r.around(label) == teal
+    r.put("SW4", -1024, 3); assert lit() == "25", "no button on is 25 mW"
+    bar = lambda: [w for x, y, w, h, c in r.rects if h == 3 and c == amber]
+    r.put("SW5", 1024, 0.3); first = bar(); r.run(0.5); assert first and first < bar(), "the hold fills up"
+    r.lua.execute("SIM.logic[4] = true"); r.run(3); assert lit() == "Pit" and not bar()
+    r.set("SW5", -1024); r.set("SE", 1024); r.state("ANGL"); r.run(3)
+    assert lit() == "Pit" and r.around("Pit") == amber, "Pit in the air is a warning"
     return r
 
 
