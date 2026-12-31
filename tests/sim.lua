@@ -1,7 +1,7 @@
 -- A stand-in for the radio's Lua API, shared by the tests and the preview. It may only
 -- offer what the radio's own firmware has: see firmware_api.txt.
 -- The host provides host_rect(x,y,w,h,rgb), host_text(x,y,s,px,align,rgb),
--- host_width(s,px), host_circle(x,y,r,rgb),
+-- host_width(s,px), host_circle(x,y,r,rgb), host_mask(id,w,h,pixels), host_icon(id,x,y,rgb),
 -- host_line(x1,y1,x2,y2,rgb) and host_say(what).
 SIM = { logic = {}, heat = 43, asked = 0, replies = {}, t = 0, val = {}, sensor = {}, link = true, fm = "AIR*" }
 LCD_W, LCD_H = 480, 320
@@ -11,12 +11,15 @@ UNIT_VOLTS, UNIT_CELSIUS, PREC1 = 1, 11, 32
 local PX = { [0] = 16, [2] = 13, [3] = 24, [4] = 32, [5] = 64 }
 local color = 0
 SOLID = 255
+local known, count, HEX = {}, 0, {}
+for i = 0, 15 do HEX[string.char(i * 17)] = string.format("%x", i) end
 lcd = {
   RGB = function(r, g, b) return r * 65536 + g * 256 + b end,
   setColor = function(_, c) color = c end,
   drawFilledRectangle = function(x, y, w, h) host_rect(x, y, w, h, color) end,
   drawCircle = function(x, y, r) host_circle(x, y, r, color) end,
   drawLine = function(a, b, c, d) host_line(a, b, c, d, color) end,
+  drawBitmapPattern = function(m, x, y) host_icon(known[m], x, y, color) end,
   drawText = function(x, y, s, f)
     host_text(x, y, tostring(s), PX[f % 16], (f // 16) % 4, color)
   end,
@@ -82,4 +85,22 @@ model = {
              multiplex = m.mltpx, switch = m.switch, curveValue = 0 }
   end,
 }
-function loadScript() return CONFIG_CHUNK end
+-- Hands every icon to the host while loading, so that drawing one costs as little as on the radio.
+-- DENSE: the preview has icons with twice the pixels, like the rest of its picture
+local function learn(m)
+  local w, h = string.byte(m, 1) + 256 * string.byte(m, 2), string.byte(m, 3) + 256 * string.byte(m, 4)
+  assert(#m == 4 + w * h, "not an icon")
+  count = count + 1; known[m] = count
+  host_mask(count, w // (DENSE or 1), h // (DENSE or 1), (string.gsub(string.sub(m, 5), ".", HEX)))
+end
+function loadScript(path)
+  if string.find(path, "icons") then
+    return ICONS_CHUNK and function()
+      local icons = ICONS_CHUNK()
+      for _, m in pairs(icons.small) do learn(m) end
+      for _, m in pairs(icons.big) do learn(m) end
+      return icons
+    end
+  end
+  return CONFIG_CHUNK
+end

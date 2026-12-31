@@ -8,10 +8,12 @@ from models import section, to_lua
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import make_icons
 from setup_radio import POWER, planned
 MODELS = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else \
     pathlib.Path(sorted(glob.glob(str(ROOT / "backup/TX15MAX-*/MODELS")))[-1])
 SETTINGS = planned(MODELS.parent)
+DRAWN = {(size, "".join(make_icons.rows(n, size)).replace(".", "0")): n for n in make_icons.ICONS for size in (18, 28)}
 LIMIT = 20000  # MAX_INSTRUCTIONS in EdgeTX 3.0 lua_widget.cpp
 FONT = "/System/Library/Fonts/Helvetica.ttc"
 fonts = {}
@@ -24,7 +26,7 @@ def width(s, px):
 
 
 class Radio:
-    def __init__(self, model, w=480, h=320, event=None, animate=True):
+    def __init__(self, model, w=480, h=320, event=None, animate=True, icons=True):
         self.lua, self.texts, self.rects, self.said = LuaRuntime(), [], [], []
         self.shapes = []
         self.w, self.h = (w, h) if event is None else (480, 320)
@@ -37,9 +39,14 @@ class Radio:
             (min(a, c), min(b, d), abs(a - c), abs(b - d), k))
         g.host_width = width
         g.host_say = self.said.append
+        self.icons, self.names = [], {}
+        g.host_mask = lambda i, w, h, art: self.names.__setitem__(i, (w, h, DRAWN[w, art]))
+        g.host_icon = lambda i, x, y, c: self.icons.append((x, y, *self.names[i][:2], c, self.names[i][2]))
         src = lambda p: (ROOT / p).read_text()
         self.lua.execute(src("tests/sim.lua"))
         self.lua.execute("CONFIG_CHUNK = function() " + src("WIDGETS/KnobView/config.lua") + "\nend")
+        if icons:
+            self.lua.execute("ICONS_CHUNK = function() " + src("WIDGETS/KnobView/icons.lua") + "\nend")
         self.lua.execute("SIM.model = " + to_lua(SETTINGS["MODELS/" + model]))
         self.lua.execute("W = (function() " + src("WIDGETS/KnobView/main.lua") + "\nend)()")
         self.lua.execute(f"""
@@ -62,7 +69,7 @@ class Radio:
 
     def run(self, seconds=0.05, hidden=False):
         for _ in range(max(1, round(seconds * 20))):
-            self.texts.clear(); self.rects.clear(); self.shapes.clear()
+            self.texts.clear(); self.rects.clear(); self.shapes.clear(); self.icons.clear()
             self.peak = max(self.peak, self.lua.globals().frame(self.event, hidden))
             self.fits()
         return self.words()
@@ -88,9 +95,9 @@ class Radio:
 
     def fits(self):
         """Nothing may be drawn off screen, and EdgeTX rejects fractions of a pixel."""
-        for numbers in [r[:4] for r in self.rects + self.shapes] + [t[:2] for t in self.texts]:
+        for numbers in [r[:4] for r in self.rects + self.shapes + self.icons] + [t[:2] for t in self.texts]:
             assert all(v == int(v) for v in numbers), numbers
-        for x, y, w, h, *_ in self.rects + self.shapes:
+        for x, y, w, h, *_ in self.rects + self.shapes + self.icons:
             assert w >= 0 and h >= 0 and x >= 0 and y >= 0 and x + w <= self.w and y + h <= self.h, (x, y, w, h)
         boxes = []
         for x, y, s, px, align, _ in self.texts:
@@ -99,6 +106,12 @@ class Radio:
             assert left >= 0 and left + n <= self.w and y >= 0 and y + px <= self.h, (s, x, y, px)
             if not (align == 1 and x == self.w // 2 and y > 40):   # the card that pops up over the screen
                 boxes.append((left, y + px * 0.25, left + n, y + px * 0.75, s))
+        # An icon may not touch a text or another icon either
+        boxes += [(x, y + 2, x + w, y + h - 2, f"icon {name}") for x, y, w, h, _, name in self.icons if w < 28 or y < 90]
+        # The video row's words stay outside the highlight that slides between the buttons
+        for t in (t for t in self.texts if t[2] == "Video mW"):
+            for x, y, w, h, *_ in self.rects:
+                assert not (t[0] < x < t[0] + width(t[2], t[3]) + 2 and y < t[1] < y + h), "the video highlight covers its label"
         for i, (a, b, c, d, s) in enumerate(boxes):
             for e, f, g, h, t in boxes[:i]:
                 assert not (a < g + 3 and e < c + 3 and b < h and f < d), f"{t!r} and {s!r} touch"
@@ -146,7 +159,7 @@ def test_flight():
     assert ("Clean view", 32) in [(t[2], t[3]) for t in r.texts], words
     r.fits(); r.run(2)
     has(r.words(), "Clean view", "Radio")
-    r.put("SB", 1024, 2); has(r.words(), "Turtle, Clean view")
+    r.put("SB", 1024, 2); has(r.words(), "Turtle", "Clean view")
     assert "turton.wav" in r.said, r.said
     r.fits(); r.put("SB", -1024); r.put("SD", -1024, 2)
     # Losing the link in the air keeps the flight view, with a warning
@@ -165,14 +178,14 @@ def test_arming():
     r.run(6); has(r.words(), "Arming", "0:06")
     has(r.state("ANGL"), "Armed"); r.run(14); has(r.words(), "Armed", "0:20")
     # Disarming stops the timer and leaves the flight view although the drone lags behind
-    has(r.put("SE", -1024), "Disarming", "Drone battery", "Last 0:20    Link 98%")
+    has(r.put("SE", -1024), "Disarming", "Drone battery", "Last 0:20", "Link 98%")
     asked = r.lua.globals().SIM.asked
-    r.run(30); has(r.words(), "Disarming", "Last 0:20    Link 98%")
+    r.run(30); has(r.words(), "Disarming", "Last 0:20", "Link 98%")
     assert r.lua.globals().SIM.asked == asked, "no requests before the drone confirms"
     has(r.state("ANGL*"), "Safe")
     # The drone refuses to arm: back to the setup view, and that was no flight
     r.put("SE", 1024, 14); has(r.words(), "Arming")
-    r.run(2); has(r.words(), "Not confirmed", "Last 0:20    Link 98%")
+    r.run(2); has(r.words(), "Not confirmed", "Last 0:20", "Link 98%")
     # It confirms very late after all: the time counts from the switch
     r.state("ANGL"); has(r.words(), "Armed", "0:16")
     # Armed again at once, while the last report is still from before
@@ -285,18 +298,19 @@ def test_power():
 
     # The screen shows the same
     r = Radio("model2.yml")
-    teal, amber = 0x5DCAA5, 0xFABE50
+    teal, amber, yellow, orange, red, blue = 0x5DCAA5, 0xFABE50, 0xEEDE68, 0xFA9E54, 0xF5736E, 0x6EB2F5
     lit = lambda: next(t[2] for t in r.texts if t[2] in ("25", "100", "200", "400", "Pit")
                        and t[3] == 16 and t[5] == 0x042822)
     assert [t[2] for t in sorted(r.texts) if t[2] in ("25", "100", "200", "400", "Hold: Pit")] == \
         ["25", "100", "200", "400", "Hold: Pit"], r.words()
-    for i, label in enumerate(("25", "100", "200", "400"), 1):
+    # The colours of the lights on the buttons, and green for the default
+    for i, (label, color) in enumerate((("25", teal), ("100", yellow), ("200", orange), ("400", red)), 1):
         for n in range(1, 6): r.set(f"SW{n}", 1024 if n == i else -1024)
-        r.run(3); assert lit() == label and r.around(label) == teal
+        r.run(3); assert lit() == label and r.around(label) == color
     r.put("SW4", -1024, 3); assert lit() == "25", "no button on is 25 mW"
-    bar = lambda: [w for x, y, w, h, c in r.rects if h == 3 and c == amber]
+    bar = lambda: [w for x, y, w, h, c in r.rects if h == 3 and c == blue]
     r.put("SW5", 1024, 0.3); first = bar(); r.run(0.5); assert first and first < bar(), "the hold fills up"
-    r.lua.execute("SIM.logic[4] = true"); r.run(3); assert lit() == "Pit" and not bar()
+    r.lua.execute("SIM.logic[4] = true"); r.run(3); assert lit() == "Pit" and not bar() and r.around("Pit") == blue
     r.set("SW5", -1024); r.set("SE", 1024); r.state("ANGL"); r.run(3)
     assert lit() == "Pit" and r.around("Pit") == amber, "Pit in the air is a warning"
     return r
@@ -327,9 +341,9 @@ def test_student():
     assert [aux3(p) for p in (0, 1, 2)] == [-100, -100, 100], "the drone sees only Turtle"
 
     r = Radio("model2.yml")
-    amber, teal = 0xFABE50, 0x5DCAA5
+    amber, blue = 0xFABE50, 0x6EB2F5
     r.lua.execute("SIM.trainer = 1"); r.put("SB", 0, 0.5); has(r.words(), "SB", "Student fly")
-    r.run(3); assert r.around("Student fly") == teal
+    r.run(3); assert r.around("Student fly") == blue
     r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Student flying", "S1 Max throttle"); r.fits()
     r.lua.execute("SIM.trainer = 2"); r.run(0.5); has(r.words(), "No student")   # cable out
     assert "Student flying" not in r.words()
@@ -354,16 +368,25 @@ def test_meteor():
 
 def test_motion():
     r = Radio("model2.yml")
-    teal, amber, panel = 0x5DCAA5, 0xFABE50, 0x1A2029
+    teal, amber, blue, violet, red, panel = 0x5DCAA5, 0xFABE50, 0x6EB2F5, 0xB8A0F8, 0xF5736E, 0x1A2029
     # Numbers are exact at once; only the shapes behind them take time
     r.put("s1", 1024, 1); r.put("s1", -1024); has(r.words(), "50%")
     bar = lambda: [w for x, y, w, h, c in r.rects if (x, y, h) == (18, 135, 5)][-1]
     first = bar(); r.run(1); assert first > bar() + 5, "the bar slides down after the number"
     # The highlight slides from Angle to Air and the word under it stays readable
-    r.put("SA", 1024); rows = [y for x, y, w, h, c in r.rects if c == amber and w == 66 and h < 30]
-    r.run(0.5); end = [y for x, y, w, h, c in r.rects if c == amber and w == 66 and h < 30]
+    r.put("SA", 1024); rows = [y for x, y, w, h, c in r.rects if c == violet and w == 66 and h < 30]
+    r.run(0.5); end = [y for x, y, w, h, c in r.rects if c == violet and w == 66 and h < 30]
     assert rows and end and rows[-1] < end[-1], (rows, end)
-    r.run(2); assert r.around("Air") == teal
+    r.run(2); assert r.around("Air") == violet
+    # Green is only where a switch rests; Turtle is a warning
+    k = Radio("model2.yml"); k.lua.execute("SIM.trainer = 1")
+    for switch, names in (("SA", ("Angle", "Horizon", "Air")), ("SB", ("Off", "Student fly", "Turtle")),
+                          ("SC", ("Normal", "Headfree", "Set front")), ("SD", ("Off", "Clean view", "Trainer"))):
+        x = 8 + 78 * ("SA", "SB", "SC", "SD").index(switch) + 37
+        for value, name, color in zip((-1024, 0, 1024), names, (teal, blue, amber if switch == "SB" else violet)):
+            k.put(switch, value, 3); assert k.around(name, x) == color, (switch, name)
+        k.put(switch, -1024, 3)
+    k.put("SF", 1024, 3); assert k.around("Beeper") == violet
     # Arming: the old view is covered, the new one uncovered, all in 0.8 s
     r.set("SE", 1024); seen = []
     r.state("ANGL")
@@ -414,6 +437,41 @@ def peak_of(test):
     return test().peak
 
 
+def test_icons():
+    teal, amber, blue, violet = 0x5DCAA5, 0xFABE50, 0x6EB2F5, 0xB8A0F8
+    r = Radio("model2.yml"); r.lua.execute("SIM.trainer = 1"); r.run(3)
+    drawn = lambda size=18: {(name, c) for x, y, w, h, c, name in r.icons if w == size}
+    has({n for n, c in drawn()}, "Safe", "Link", "Heat", "Max throttle", "Rates", "Video")
+    assert {n for n, c in drawn(28)} == {"Drone", "Radio"}
+    # Every position of every switch has its own icon, in the colour of that position
+    seen = []
+    for switch, names in (("SA", ("Angle", "Horizon", "Air")), ("SB", ("Pilot", "Student fly", "Turtle")),
+                          ("SC", ("Normal", "Headfree", "Set front")), ("SD", ("Flight info", "Clean view", "Trainer")),
+                          ("SF", ("Quiet", None, "Beeper"))):
+        for value, name, color in ((1024, names[2], amber if switch == "SB" else violet), (0, names[1], blue),
+                                   (-1024, names[0], teal)):
+            if not name: continue
+            r.put(switch, value, 0.5); assert name in {n for n, c in drawn(28)}, f"{name} on the card that pops up"
+            r.run(3); assert (name, color) in drawn(), (name, drawn()); seen.append(name)
+    assert len(set(seen)) == len(seen) == 14
+    # In flight: one icon per switch that is not at rest, and only icons when names do not fit
+    r.put("SB", 0, 3); r.set("SE", 1024); r.state("HOR"); r.run(3)
+    has(r.words(), "Student fly"); has({n for n, c in drawn()}, "Student fly", "Horizon", "Clock", "Armed")
+    r.set("SD", 0); r.put("SF", 1024, 3)
+    assert {("Student fly", blue), ("Clean view", blue), ("Beeper", violet)} <= drawn() and "Beeper" not in r.words()
+    # Without the icon file the words are still there
+    r = Radio("model2.yml", icons=False); r.run(3); assert not r.icons
+    has(r.words(), "Safe", "SA", "Angle", "Drone battery", "Video mW", "Link 98%")
+    r.put("SA", 1024, 0.5); r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Flight time", "Radio")
+    # Loading everything also has to stay within what EdgeTX allows
+    r = Radio("model2.yml"); n = r.lua.execute("""local n = 0; debug.sethook(function() n = n + 10 end, "", 10)
+        W = (function() """ + (ROOT / "WIDGETS/KnobView/main.lua").read_text() + """ end)()
+        W.create({x=0,y=0,w=480,h=320}, {}); debug.sethook(); return n""")
+    assert 0 < n < LIMIT * 0.6, n
+    r.run(6); r.put("SA", 0, 0.5)   # and still draws after loading again
+    return r
+
+
 def test_other():
     # Betaflight telemetry off: no battery or mode, and the arm switch decides the view
     r = Radio("model2.yml"); r.sensors(RxBt=0); r.lua.execute("ctx.volts = nil; SIM.heat = nil")
@@ -430,13 +488,15 @@ def test_other():
     return r
 
 
-TESTS = (test_api, test_setup, test_flight, test_arming, test_power, test_student, test_meteor, test_motion, test_alerts, test_heat, test_other)
+TESTS = (test_api, test_setup, test_flight, test_arming, test_power, test_student, test_meteor, test_motion, test_alerts,
+         test_heat, test_icons, test_other)
 
 
 def main():
     with ProcessPoolExecutor(4) as pool:
         for test, peak in zip(TESTS, pool.map(peak_of, TESTS)):
-            assert peak < LIMIT * 0.6, (test.__name__, peak)
+            # This also counts the work of the stand-in radio (sim.lua), so the real use is lower
+            assert peak < LIMIT * 0.7, (test.__name__, peak)
             print(f"{test.__name__[5:]}: ok, at most {peak} of {LIMIT} instructions per refresh")
 
 

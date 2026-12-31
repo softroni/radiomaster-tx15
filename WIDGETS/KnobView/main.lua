@@ -1,6 +1,6 @@
 -- KnobView -- every control and battery at a glance, for the ground and the air.
 -- Radio: RadioMaster TX15 / TX15 Max (480x320), EdgeTX 3.0
--- Path : /WIDGETS/KnobView/main.lua   Names: /WIDGETS/KnobView/config.lua
+-- Path : /WIDGETS/KnobView/main.lua   Names: config.lua   Icons: icons.lua
 --
 -- Disarmed: setup view, with every switch position. Armed: flight view, with
 -- only what matters in the air. Spoken alerts work in both, and off screen.
@@ -42,7 +42,14 @@ local DIM    = lcd.RGB(163, 175, 187)
 local ON     = lcd.RGB(93, 202, 165)
 local AMBER  = lcd.RGB(250, 190, 80)
 local RED    = lcd.RGB(245, 115, 110)
-local ONTEXT = lcd.RGB(4, 40, 34)     -- dark text on any of the three above
+local BLUE   = lcd.RGB(110, 178, 245)
+local VIOLET = lcd.RGB(184, 160, 248)
+local YELLOW = lcd.RGB(238, 222, 104)
+local ORANGE = lcd.RGB(250, 158, 84)
+local ONTEXT = lcd.RGB(4, 40, 34)     -- dark text on any of the seven above
+-- Green is where a switch rests. Video power has the colours of the lights on SW1 to SW5
+local BY_POS   = { ON, BLUE, VIOLET }
+local BY_POWER = { ON, YELLOW, ORANGE, RED, BLUE }
 
 local function fill(x, y, w, h, c)
   lcd.setColor(CUSTOM_COLOR, c)
@@ -59,6 +66,17 @@ local function text(x, y, s, f, c)
   lcd.drawText(x, y, s, f + CUSTOM_COLOR)
 end
 local function round(v) return math.floor(v + 0.5) end
+
+-- Icons are optional: without icons.lua, or for a name it does not know, only the words show
+local SMALL, BIG = 18, 28
+local icons = nil
+local function icon(x, y, name, c, big)
+  local art = (big and icons.big or icons.small)[name]
+  if not art then return 0 end
+  lcd.setColor(CUSTOM_COLOR, c)
+  lcd.drawBitmapPattern(art, x, y, CUSTOM_COLOR)
+  return big and BIG or SMALL
+end
 
 -- Panel colour, 0 to 28% of the way towards a warning colour
 local SHADES = 8
@@ -193,8 +211,21 @@ local function speak(w, key)
   if file then playFile(file) end
 end
 
+-- A position has the icon of its name; a knob, a video power and "Off" need some help
+local function iconOf(w, name, label)
+  local names = w.names[name]
+  if label == "Off" then return w.names.off and w.names.off[name] end
+  return names and names.steps and names.label or icons.small[label] and label or name
+end
+
+-- The colour of a switch position: green where it rests, amber for a warning
+local function colorOf(w, name, label, pos)
+  if w.cfg.caution[label] then return AMBER end
+  return name == "SE" and pos == 3 and RED or BY_POS[pos]
+end
+
 -- Remember a control's value; when it changes, highlight it and say it.
-local function watch(w, name, value, label, quiet)
+local function watch(w, name, value, label, quiet, c)
   local last = w.last[name]
   w.last[name] = value
   if last == nil or last == value then return end
@@ -203,7 +234,7 @@ local function watch(w, name, value, label, quiet)
   if not quiet then
     -- Already open: change the words without opening it again
     local open = w.pop and now - w.pop.t < HOT - EDGE
-    w.pop = { name = name, label = label, t = open and now - EDGE or now }
+    w.pop = { name = name, label = label, t = open and now - EDGE or now, c = c or AMBER }
   end
   speak(w, w.cfg.voice and w.cfg.voice[name .. " " .. label] and (name .. " " .. label) or label)
 end
@@ -373,10 +404,10 @@ local function readState(w)
       d.student = t == 1 or t == 3
       if not d.student then name = "No student" end
     end
-    watch(w, s, name, name, s == "SE")   -- arming has its own animation
+    local k = colorOf(w, s, name, pos)
+    watch(w, s, name, name, s == "SE", k)   -- arming has its own animation
     if s ~= "SA" and s ~= "SE" and w.names[s] and not c.resting[name] then
-      d.extras[#d.extras + 1] = name
-      if c.caution[name] then d.caution = true end
+      d.extras[#d.extras + 1] = { name = name, icon = iconOf(w, s, name), c = k }
     end
   end
   if w.video then
@@ -387,7 +418,9 @@ local function readState(w)
       w.hold = w.hold or now
       d.hold = math.min(1, (now - w.hold) / PIT_HOLD)
     else w.hold = nil end
-    watch(w, "Video", d.power, w.names.video[d.power])
+    -- Pit in the air means no picture
+    d.pcolor = w.flying and d.power == #w.video and AMBER or BY_POWER[d.power]
+    watch(w, "Video", d.power, w.names.video[d.power], false, d.pcolor)
   end
   return d
 end
@@ -452,30 +485,45 @@ local function bladeAngle(w, moving)
 end
 
 local function pill(right, y, s, c)
-  local w = lcd.sizeText(s, 0) + 20
+  local i = icons.small[s] and SMALL + 4 or 0
+  local w = lcd.sizeText(s, 0) + 20 + i
+  local k = c == TRACK and TEXT or ONTEXT
   panel(right - w, y, w, 24, c)
-  text(right - math.floor(w / 2), y + 3, s, CENTER, c == TRACK and TEXT or ONTEXT)
+  icon(right - w + 9, y + 3, s, k)
+  text(right - 10, y + 3, s, RIGHT, k)
+  return right - w
+end
+-- Small text with its icon, ending at `right`; gives where it starts
+local function note(right, y, name, s)
+  text(right, y, s, SMLSIZE + RIGHT, DIM)
+  local x = right - lcd.sizeText(s, SMLSIZE) - SMALL - 5
+  icon(x, y - 2, name, DIM)
+  return x
 end
 
 local function heatText(d) return d.heat .. "°C" end
 local function voltText(v) return v and string.format("%.2f", v) or "--" end
 
-local function drawBattery(x, y, w, label, volts, digits, bar, c, back, exact, none)
+local function drawBattery(x, y, w, name, volts, digits, bar, c, back, exact, none)
   panel(x, y, w, 54, back)
-  text(x + 10, y + 5, label, SMLSIZE, DIM)
+  icon(x + 9, y + 8, name, volts and c or DIM, true)
+  text(x + 46, y + 5, name .. " battery", SMLSIZE, DIM)
   local s = volts and round(exact) .. "%" or none
-  text(x + 10, y + 23, s, SMLSIZE, DIM)
+  text(x + 46, y + 23, s, SMLSIZE, DIM)
   text(x + w - 10, y + 8, volts and string.format(digits, volts) .. " V" or "--",
        MIDSIZE + RIGHT, (c == ON or not volts) and TEXT or c)
   meter(x + 10, y + 43, w - 20, 5, bar, c or TRACK)
-  return x + 10 + lcd.sizeText(s, SMLSIZE)   -- where that small text ends
+  return x + 46 + lcd.sizeText(s, SMLSIZE)   -- where that small text ends
 end
 
 local function drawKnobCard(w, r, x, y, cw)
   local hot = isHot(w, r.name)
   panel(x, y, cw, 50, PANEL)
-  text(x + 10, y + 10, r.name, 0, hot and AMBER or ON)
-  text(x + 36, y + 10, r.label, 0, TEXT)
+  local c   = hot and AMBER or ON
+  local at  = x + 10 + icon(x + 9, y + 10, r.label, c)
+  at = at > x + 10 and at + 4 or at
+  text(at, y + 10, r.name, 0, c)
+  text(at + 25, y + 10, r.label, 0, TEXT)
   text(x + cw - 10, y + 6, r.value, MIDSIZE + RIGHT, hot and AMBER or TEXT)
   local bw = cw - 20
   if r.step then
@@ -492,14 +540,15 @@ local TWO, THREE = { 1, 3 }, { 1, 2, 3 }
 local function drawSwitch(w, name, x, y, cw, h)
   panel(x, y, cw, h, PANEL)
   local mid = x + math.floor(cw / 2)
-  text(mid, y + 4, name, CENTER, TEXT)
   local now   = posOf(w.ids[name])
   local two   = TWO_WAY[name]
   local list  = two and TWO or THREE
   local rh    = math.floor((h - 28) / #list)
   local at    = glide(w, name, two and (now == 3 and 2 or 1) or now)
   local top   = y + 25 + math.floor((rh - 18) / 2)
-  local c     = (isHot(w, name) or w.last[name] == "No student" or w.cfg.caution[nameOf(w, name, now)]) and AMBER or ON
+  local c     = colorOf(w, name, w.last[name], now)
+  local i     = icon(x + 13, y + 4, iconOf(w, name, w.last[name]), c)
+  text(i > 0 and x + cw - 14 or mid, y + 4, name, i > 0 and RIGHT or CENTER, TEXT)
   panel(x + 4, y + 25 + round((at - 1) * rh), cw - 8, rh - 2, c)
   for i = 1, #list do
     local near = at - i < 0.5 and i - at < 0.5
@@ -510,17 +559,16 @@ end
 local function drawVideo(w, d, x, y, width, h)
   panel(x, y, width, h, PANEL)
   local mid = y + math.floor((h - 16) / 2)
-  text(x + 10, mid, "Video mW", SMLSIZE, DIM)
-  local sw = math.floor((width - 84) / #w.video)
+  icon(x + 9, mid - 2, d.power == #w.video and "Pit" or "Video", d.pcolor)
+  text(x + 31, mid, "Video mW", SMLSIZE, DIM)
+  local sw = math.floor((width - 98) / #w.video)
   local at = glide(w, "Video", d.power)
-  -- Pit in the air means no picture
-  local c  = (isHot(w, "Video") or (w.flying and d.power == #w.video)) and AMBER or ON
-  panel(x + 80 + round((at - 1) * sw), y + 5, sw - 4, h - 10, c)
+  panel(x + 94 + round((at - 1) * sw), y + 5, sw - 4, h - 10, d.pcolor)
   -- Holding the Pit button fills a bar under its name
-  if d.hold then fill(x + 80 + (#w.video - 1) * sw, y + h - 8, math.max(2, round((sw - 4) * d.hold)), 3, AMBER) end
+  if d.hold then fill(x + 94 + (#w.video - 1) * sw, y + h - 8, math.max(2, round((sw - 4) * d.hold)), 3, BLUE) end
   for i, label in ipairs(w.names.video) do
     if i == #w.video and d.power ~= i then label = "Hold: " .. label end
-    text(x + 80 + (i - 1) * sw + math.floor((sw - 4) / 2), mid - 2, label, CENTER,
+    text(x + 94 + (i - 1) * sw + math.floor((sw - 4) / 2), mid - 2, label, CENTER,
          math.abs(at - i) < 0.5 and ONTEXT or DIM)
   end
 end
@@ -535,12 +583,14 @@ end
 local function drawPop(w, x, y, width, h, size)
   if size <= 0 then return end
   local open = math.max(5, round(h * size))
-  panel(x, y + math.floor((h - open) / 2), width, open, AMBER)
+  panel(x, y + math.floor((h - open) / 2), width, open, w.pop.c)
   if size < 0.7 then return end
   local label = w.pop.label .. ((w.pop.name == "Video" and tonumber(w.pop.label)) and " mW" or "")
-  panel(x, y, width, h, AMBER)
+  panel(x, y, width, h, w.pop.c)
   text(x + 16, y + math.floor((h - 26) / 2), w.pop.name, MIDSIZE, ONTEXT)
   text(x + math.floor(width / 2), y + math.floor((h - 36) / 2), label, DBLSIZE + CENTER, ONTEXT)
+  icon(x + math.floor((width - lcd.sizeText(label, DBLSIZE)) / 2) - BIG - 12, y + math.floor((h - BIG) / 2),
+       iconOf(w, w.pop.name, w.pop.label), ONTEXT, true)
 end
 
 local function drawSetup(w, d, width, height)
@@ -548,17 +598,19 @@ local function drawSetup(w, d, width, height)
   local right = width - 8 - half
   drawWhoop(21, 17, 13, bladeAngle(w, false), d.linked and ON or TRACK)
   text(42, 7, w.model, 0, TEXT)
-  local pw = lcd.sizeText(d.state, 0) + 20
-  pill(width - 8, 5, d.state, d.color)
-  local note = d.linked and "Link " .. round(d.lq) .. "%" or ""
-  if w.lastFlight then note = "Last " .. clock(w.lastFlight) .. "    " .. note end
-  text(width - 20 - pw, 9, note, SMLSIZE + RIGHT, DIM)
+  local at = pill(width - 8, 5, d.state, d.color) - 12
+  if d.linked then at = note(at, 9, "Link", "Link " .. round(d.lq) .. "%") - 14 end
+  if w.lastFlight then note(at, 9, "Clock", "Last " .. clock(w.lastFlight)) end
 
-  local x = drawBattery(8, 38, half, "Drone battery", d.volts, "%.2f",
+  local x = drawBattery(8, 38, half, "Drone", d.volts, "%.2f",
                         glide(w, "drone", d.volts and d.pct or 0, 0), d.vcolor, alive(w, d.alarm), d.pct,
                         d.usb and "No battery" or "No data")
-  if d.heat then text(math.max(60, x + 10), 61, heatText(d), SMLSIZE, d.hcolor) end
-  drawBattery(right, 38, half, "Radio battery", d.radio, "%.1f",
+  if d.heat then
+    x = math.max(82, x + 4)
+    text(x + SMALL + 3, 61, heatText(d), SMLSIZE, d.hcolor)
+    icon(x, 59, "Heat", d.hcolor)
+  end
+  drawBattery(right, 38, half, "Radio", d.radio, "%.1f",
               glide(w, "radio", d.rpct, 0), d.rcolor, alive(w, d.rcolor), d.rpct)
 
   local pop = popSize(w)
@@ -575,16 +627,34 @@ local function drawSetup(w, d, width, height)
   if w.video then drawVideo(w, d, 8, height - 46, width - 16, 38) end
 end
 
-local function drawTile(x, y, w, h, label, value, c, back)
+local function drawTile(x, y, w, h, label, value, c, back, name)
   panel(x, y, w, h, back or PANEL)
   text(x + 10, y + 6, label, SMLSIZE, DIM)
   text(x + 10, y + math.floor((h - 36) / 2) + 9, value, #value > 5 and MIDSIZE or DBLSIZE, c)
+  icon(x + w - SMALL - 7, y + h - SMALL - 6, name, DIM)
+end
+
+-- The switches that are not at rest, each in its own colour: icon and name, or only the
+-- icons when there are too many for that
+local function drawExtras(list, mid, y, room)
+  local words, wide = true, -10
+  for _, e in ipairs(list) do wide = wide + SMALL + 14 + lcd.sizeText(e.name, SMLSIZE) end
+  if wide > room then words, wide = false, #list * (SMALL + 10) - 10 end
+  local x = mid - math.floor(wide / 2)
+  for _, e in ipairs(list) do
+    x = x + icon(x, y - 2, e.icon, e.c) + 4
+    if words then text(x, y, e.name, SMLSIZE, e.c); x = x + lcd.sizeText(e.name, SMLSIZE) + 10
+    else x = x + 6 end
+  end
 end
 
 local function drawFlight(w, d, width, height)
   drawWhoop(21, 17, 13, bladeAngle(w, d.linked), d.linked and TEXT or RED)
-  text(42, 7, d.student and "Student flying" or w.model, 0, d.student and AMBER or TEXT)
-  text(math.floor(width / 2), 3, d.mode or "", MIDSIZE + CENTER, TEXT)
+  text(42, 7, d.student and "Student flying" or w.model, 0, d.student and BLUE or TEXT)
+  if d.mode then
+    text(math.floor(width / 2), 3, d.mode, MIDSIZE + CENTER, TEXT)
+    icon(math.floor((width - lcd.sizeText(d.mode, MIDSIZE)) / 2) - SMALL - 6, 9, d.mode, TEXT)
+  end
   pill(width - 8, 6, d.state, d.color)
 
   -- Shorter zones (with the top bar) give up space here and in the tiles
@@ -593,7 +663,7 @@ local function drawFlight(w, d, width, height)
   local hero = 132 - cut + (w.video and 0 or 27)
   local bw   = math.floor(width * 0.61)
   panel(8, 40, bw, hero, alive(w, d.alarm))
-  text(20, 46, "Drone", SMLSIZE, DIM)
+  text(20 + 4 + icon(18, 44, "Drone", DIM), 46, "Drone", SMLSIZE, DIM)
   local vc = (d.vcolor == ON and TEXT) or d.vcolor or DIM
   local s  = voltText(d.volts)
   text(18, 40 + math.floor((hero - 74) / 2), s, XXLSIZE, vc)
@@ -604,12 +674,11 @@ local function drawFlight(w, d, width, height)
   local tx = 8 + bw + 6
   local tw = width - 8 - tx
   panel(tx, 40, tw, hero, PANEL)
-  text(tx + 12, 46, "Flight time", SMLSIZE, DIM)
+  text(tx + 14 + icon(tx + 10, 44, "Clock", DIM), 46, "Flight time", SMLSIZE, DIM)
   local t = clock(w.secs)
   text(tx + math.floor(tw / 2), 40 + math.floor((hero - 74) / 2), t,
        (#t > 4 and DBLSIZE or XXLSIZE) + CENTER, TEXT)
-  text(tx + math.floor(tw / 2), 40 + hero - 24, table.concat(d.extras, ", "),
-       SMLSIZE + CENTER, d.caution and AMBER or ON)
+  drawExtras(d.extras, tx + math.floor(tw / 2), 40 + hero - 24, tw - 16)
 
   local y  = 40 + hero + 6
   local th = height - y - 8 - vh
@@ -617,12 +686,12 @@ local function drawFlight(w, d, width, height)
   if pop < 1 then
     local tile = math.floor((width - 12) / 4)
     drawTile(8, y, tile - 4, th, "Radio", round(d.rpct) .. "%", d.rcolor == ON and TEXT or d.rcolor,
-             alive(w, d.rcolor))
+             alive(w, d.rcolor), "Radio")
     drawTile(8 + tile, y, tile - 4, th, "Link", d.linked and round(d.lq) .. "%" or "Lost",
-             d.lcolor == ON and TEXT or d.lcolor, alive(w, d.lcolor))
+             d.lcolor == ON and TEXT or d.lcolor, alive(w, d.lcolor), "Link")
     for i, r in ipairs(w.knobs) do
       drawTile(8 + tile * (i + 1), y, tile - 4, th, r.name .. " " .. r.label, r.value,
-               isHot(w, r.name) and AMBER or TEXT)
+               isHot(w, r.name) and AMBER or TEXT, nil, r.label)
     end
   end
   drawPop(w, 8, y, width - 16, th, pop)
@@ -672,14 +741,14 @@ end
 
 -- ---------- lifecycle ----------
 
-local function loadConfig()
-  local ok, cfg = pcall(loadScript("/WIDGETS/KnobView/config.lua"))
-  if ok and type(cfg) == "table" then return cfg end
-  return nil
+local function load(name)
+  local ok, t = pcall(loadScript("/WIDGETS/KnobView/" .. name))
+  return ok and type(t) == "table" and t or nil
 end
 
 local function setup(w)
-  w.cfg = loadConfig()
+  w.cfg = load("config.lua")
+  icons = icons or load("icons.lua") or { small = {}, big = {} }
   if not w.cfg then return end
   w.model = model.getInfo().name
   w.names = w.cfg.models[w.model] or {}

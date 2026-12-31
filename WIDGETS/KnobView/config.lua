@@ -10,6 +10,8 @@
 --         one-second hold; pit is the logical switch that is on in Pit (tools/setup_radio.py).
 -- student: the switch whose middle position lets a student's radio fly too, on
 --         the trainer cable (tools/setup_radio.py). The drone is not told about that position.
+-- off:    the icon for a switch's "Off". Every other position has the icon of its name, if
+--         tools/make_icons.py draws one.
 -- A switch with no names shows "?" if it is sent to the drone, "-" if not.
 
 local whoop = {
@@ -21,6 +23,7 @@ local whoop = {
   SF = { up = "Off",    down = "Beeper" },
   S2 = { label = "Rates", steps = { "Soft", "Normal", "Fast" } },
   video = { "25", "100", "200", "400", "Pit" }, pit = 4,
+  off = { SB = "Pilot", SD = "Flight info", SF = "Quiet" },
 }
 
 -- What the Meteor does today. Use `whoop` for it once that drone has the same setup.
@@ -28,7 +31,7 @@ local meteor = {
   SA = whoop.SA, SC = whoop.SC, SE = whoop.SE, SF = whoop.SF,
   SB = { up = "25 mW", mid = "100 mW", down = "200 mW" },
   SD = { up = "Off",   mid = "Turtle", down = "Trainer" },
-  S2 = { label = "LEDs", steps = { "Style 1", "Style 2", "Style 3" } },
+  S2 = { label = "LEDs", steps = { "Style 1", "Style 2", "Style 3" } }, off = { SF = "Quiet" },
 }
 
 return {
@@ -41,7 +44,7 @@ return {
   },
 
   resting = { Off = true, Normal = true, Safe = true },  -- not listed in flight
-  caution = { Turtle = true, ["No student"] = true },                           -- amber when selected
+  caution = { Turtle = true, ["No student"] = true },   -- amber when selected
 
   -- Volts. Same limits as the WhoopHUD widget.
   drone = { full = 4.35, low = 3.45, land = 3.35 },      -- 1S LiHV

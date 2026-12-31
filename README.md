@@ -20,6 +20,10 @@ Full-screen widget with two views that swap when the drone arms.
 Channels and the throttle cap are read live from the model's mixes. What each control does
 on the drone is named in `WIDGETS/KnobView/config.lua`, along with the warning limits.
 
+Colours: green is the first position of a switch, blue the middle and violet the last; amber is
+a warning. Video power has the colours of the lights on its buttons: 25 green, 100 yellow,
+200 orange, 400 red, Pit blue.
+
 Drone battery, flight mode and temperature need `feature TELEMETRY` in Betaflight.
 Temperature is the flight controller's processor. The radio asks for it every 10 seconds, and
 only while the drone is safe, because a request takes stick updates away.
@@ -85,3 +89,4 @@ Both need `lupa`; the first also needs `pillow` and a copy of the radio's `MODEL
   backup differs from the names on screen.
 
 Preview: `python3 preview/build.py`, then open `preview/index.html`.
+Icons: draw them in `tools/make_icons.py`, which writes `WIDGETS/KnobView/icons.lua`.

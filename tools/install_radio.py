@@ -12,7 +12,7 @@ settings = [p.relative_to(planned) for p in sorted(planned.rglob("*.yml"))]
 for rel in settings:
     assert (radio / rel).read_bytes() == (backup / rel).read_bytes(), f"{rel} changed since the backup"
 work = {pathlib.Path("WIDGETS/KnobView") / n: (ROOT / "WIDGETS/KnobView" / n).read_bytes()
-        for n in ("main.lua", "config.lua")}
+        for n in ("main.lua", "config.lua", "icons.lua")}
 silent = pathlib.Path("SOUNDS/en/SYSTEM/sensorko.wav")   # "sensor lost", replaced by silence
 if (radio / silent).read_bytes() != (ROOT / silent).read_bytes():
     assert (backup / silent).read_bytes() == (radio / silent).read_bytes(), f"back up {silent} first"

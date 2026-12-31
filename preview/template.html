@@ -65,6 +65,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
 </main>
 <script type="text/plain" id="lua-sim">/*SIM*/</script>
 <script type="text/plain" id="lua-config">/*CONFIG*/</script>
+<script type="text/plain" id="lua-icons">/*ICONS*/</script>
 <script type="text/plain" id="lua-main">/*MAIN*/</script>
 <script type="text/plain" id="lua-models">/*MODELS*/</script>
 <script src="https://cdn.jsdelivr.net/npm/fengari-web@0.1.4/dist/fengari-web.js"></script>
@@ -76,6 +77,13 @@ const font=px=>(px>20?500:400)+' '+px+'px Roboto,Arial,sans-serif'
 window.host_rect=(x,y,w,h,c)=>{g.fillStyle=css(c);g.fillRect(x,y,w,h)}
 window.host_circle=(x,y,r,c)=>{g.strokeStyle=css(c);g.lineWidth=1;g.beginPath();g.arc(x,y,r,0,7);g.stroke()}
 window.host_line=(a,b,c,d,k)=>{g.strokeStyle=css(k);g.lineWidth=1;g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()}
+// Icons: how solid each pixel is, one hex digit each; tinted once per colour and kept
+const masks={},tinted={}
+window.host_mask=(id,w,h,art)=>{masks[id]={w,h,art}}
+window.host_icon=(id,x,y,c)=>{const k=id+'/'+c;let i=tinted[k]
+ if(!i){const m=masks[id],s=Math.sqrt(m.art.length);i=tinted[k]=document.createElement('canvas');i.width=i.height=s;const q=i.getContext("2d"),d=q.createImageData(s,s)
+  for(let n=0;n<m.art.length;n++)d.data.set([c>>16,c>>8&255,c&255,parseInt(m.art[n],16)*17],n*4);q.putImageData(d,0,0)}
+ g.drawImage(i,x,y,masks[id].w,masks[id].h)}
 window.host_width=(s,px)=>{g.font=font(px);return g.measureText(s).width}
 window.host_text=(x,y,s,px,a,c)=>{g.font=font(px);g.textAlign=a==1?'center':a==2?'right':'left';g.textBaseline='top';g.fillStyle=css(c);g.fillText(s,x,y+px*.12)}
 // What each file on the radio says, from EdgeTX's own voice list
@@ -130,8 +138,8 @@ $('model').addEventListener('change',safe(boot))
 $('move').checked=!matchMedia('(prefers-reduced-motion: reduce)').matches
 $('move').addEventListener('change',safe(motion))
 const start=safe(()=>{
- lua('local js=require "js";local G=js.global;host_rect=function(...) G:host_rect(...) end;host_text=function(...) G:host_text(...) end;host_width=function(...) return G:host_width(...) end;host_circle=function(...) G:host_circle(...) end;host_line=function(...) G:host_line(...) end;host_say=function(...) G:host_say(...) end')
- lua(src('sim'));lua('CONFIG_CHUNK=function() '+src('config')+'\nend');lua('MODELS='+src('models'));lua('W=(function() '+src('main')+'\nend)()')
+ lua('local js=require "js";local G=js.global;host_rect=function(...) G:host_rect(...) end;host_text=function(...) G:host_text(...) end;host_width=function(...) return G:host_width(...) end;host_circle=function(...) G:host_circle(...) end;host_mask=function(...) G:host_mask(...) end;host_icon=function(...) G:host_icon(...) end;host_line=function(...) G:host_line(...) end;host_say=function(...) G:host_say(...) end')
+ lua(src('sim'));lua('CONFIG_CHUNK=function() '+src('config')+'\nend');lua('DENSE=2 ICONS_CHUNK=function() '+src('icons')+'\nend');lua('MODELS='+src('models'));lua('W=(function() '+src('main')+'\nend)()')
  $('model').innerHTML=/*NAMES*/[].map((n,i)=>`<option value="${i+1}">${n}</option>`).join('');$('model').value=2
  draw();boot();ok=true
  let last=0;const tick=now=>{if(ok&&now-last>50){lua(`SIM.t=SIM.t+${Math.min(50,Math.round((now-last)/10))}`);last=now;safe(()=>lua('W.refresh(ctx)'))()}requestAnimationFrame(tick)};requestAnimationFrame(tick)})

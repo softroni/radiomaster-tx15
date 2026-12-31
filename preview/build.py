@@ -2,6 +2,7 @@
 import glob, json, pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
+import make_icons
 from models import to_lua
 from setup_radio import planned
 
@@ -13,6 +14,7 @@ page = (ROOT / "preview/template.html").read_text()
 for key, value in {
     "/*SIM*/": (ROOT / "tests/sim.lua").read_text(),
     "/*CONFIG*/": (ROOT / "WIDGETS/KnobView/config.lua").read_text(),
+    "/*ICONS*/": make_icons.lua(dense=2),   # the preview draws two pixels for each of the radio's
     "/*MAIN*/": (ROOT / "WIDGETS/KnobView/main.lua").read_text(),
     "/*MODELS*/": "{" + ",\n".join(models) + "}",
     "/*NAMES*/[]": json.dumps(names),
