@@ -149,7 +149,7 @@ def test_flight():
     r = Radio("model2.yml")
     r.set("SE", 1024)
     r.state("ANGL"); r.run(134)
-    has(r.words(), "Armed", "Angle", "Flight time", "2:14", "4.28", "93%", "98%", "S2 Rates")
+    has(r.words(), "Armed", "Angle", "Flight", "2:14", "4.28", "93%", "98%", "S2 Rates")
     assert "Horizon" not in r.words(), "the switch list belongs to the setup view"
     assert r.said.count("1 minute ") == 1 and r.said.count("2 minutes ") == 1, r.said
     r.fits()
@@ -163,7 +163,7 @@ def test_flight():
     assert "turton.wav" in r.said, r.said
     r.fits(); r.put("SB", -1024); r.put("SD", -1024, 2)
     # Losing the link in the air keeps the flight view, with a warning
-    r.state("ANGL", link=False); has(r.words(), "Link lost", "Flight time", "Lost")
+    r.state("ANGL", link=False); has(r.words(), "Link lost", "Flight", "Lost")
     # Landing brings back the setup view with the flight's length
     r.state("ANGL*"); r.put("SE", -1024, 1)
     assert any(w.startswith("Last 2:") for w in r.words()), r.words()
@@ -174,7 +174,7 @@ def test_arming():
     """The drone's reports arrive late, so SE decides at once and the drone confirms."""
     r = Radio("model2.yml", animate=False)
     r.state("ANGL*")
-    has(r.put("SE", 1024), "Arming", "Flight time")
+    has(r.put("SE", 1024), "Arming", "Flight")
     r.run(6); has(r.words(), "Arming", "0:06")
     has(r.state("ANGL"), "Armed"); r.run(14); has(r.words(), "Armed", "0:20")
     # Disarming stops the timer and leaves the flight view although the drone lags behind
@@ -185,11 +185,11 @@ def test_arming():
     has(r.state("ANGL*"), "Safe")
     # The drone refuses to arm: back to the setup view, and that was no flight
     r.put("SE", 1024, 14); has(r.words(), "Arming")
-    r.run(2); has(r.words(), "Not confirmed", "Last 0:20", "Link 98%")
+    r.run(2); has(r.words(), "Not confirmed", "Total 20 s", "Link 98%")   # no room for both times
     # It confirms very late after all: the time counts from the switch
     r.state("ANGL"); has(r.words(), "Armed", "0:16")
     # Armed again at once, while the last report is still from before
-    r.put("SE", -1024); has(r.put("SE", 1024, 1), "Flight time")
+    r.put("SE", -1024); has(r.put("SE", 1024, 1), "Flight")
     has(r.state("ANGL*"), "Arming"); has(r.state("ANGL"), "Armed")
     # Once confirmed, the drone stopping itself shows at once
     has(r.state("ANGL*"), "Not armed", "Drone battery")
@@ -406,7 +406,7 @@ def test_motion():
     assert any(str(w).startswith("Flew 1:") for w in seen), seen
     # Switched off: nothing moves, the view changes at once
     q = Radio("model2.yml", animate=False)
-    q.set("SE", 1024); has(q.state("ANGL"), "Flight time", "Armed")
+    q.set("SE", 1024); has(q.state("ANGL"), "Flight", "Armed")
     q.sensors(RxBt=3.3); q.run(20)
     assert {q.run() and next(c for x, y, w, h, c in q.rects if (x, y) == (10, 40)) for _ in range(40)} == {panel}
     return r
@@ -425,6 +425,8 @@ def test_api():
     code = re.sub(r"--[^\n]*", "", (ROOT / "WIDGETS/KnobView/main.lua").read_text())
     used = set(re.findall(r"\b(?:lcd|model)\.(\w+)", code))
     assert used <= known, f"not on the radio: {used - known}"
+    files = set(re.findall(r"\bio\.(\w+)", code))
+    assert files <= {"open", "close", "read", "write", "seek"}, f"not on the radio: {files}"
     # Every other function it calls must come from Lua itself, the widget or the firmware
     names = set(re.findall(r"(?<![\w.:\"])([A-Za-z_]\w*)\s*\(", re.sub(r'"[^"\n]*"', '""', code)))
     local = set(re.findall(r"local function (\w+)", code)) | own | {
@@ -435,6 +437,51 @@ def test_api():
 
 def peak_of(test):
     return test().peak
+
+
+def test_total():
+    path = "/LOGS/KnobView Air 65 II.csv"
+    r = Radio("model2.yml"); sim = r.lua.globals().SIM
+    file = lambda: sim.files[path] or ""
+    def restart(): r.lua.execute("ctx = W.create({x=0,y=0,w=480,h=320}, {})"); r.run(1); return r.words()
+    def fly(seconds, hidden=False):
+        r.set("SE", 1024); r.state("ANGL"); r.run(seconds, hidden); before = sim.writes
+        r.set("SE", -1024); sim.fm = "ANGL*"; r.run(0.5, hidden); assert sim.writes == before, "not while it lands"
+        return r.run(3, hidden)
+    totals = lambda words: [w for w in words if w.startswith("Total")]
+    assert not totals(r.words()), "nothing flown yet"
+    # A new drone counts from the first second, and nothing is written in the air
+    r.set("SE", 1024); r.state("ANGL"); r.run(134); has(r.words(), "Flight", "2:14", "Total", "2 min")
+    assert sim.writes == 0, "never write in the air"
+    r.set("SE", -1024); sim.fm = "ANGL*"; r.run(3); has(r.words(), "Last 2:14", "Total 2 min")
+    assert file() == "date,time,seconds,total seconds\n2026-12-31,14:05,134,134\n", file()
+    # It is still there after a restart, and only shows on the ground while the drone is connected
+    has(restart(), "Total 2 min"); r.state("ANGL*", link=False); assert not totals(r.run(1)); r.state("ANGL*")
+    has(fly(50), "Total 3 min"); assert file().endswith(",50,184\n") and file().count("\n") == 3, file()
+    # An hour and more, and with the widget off screen
+    sim.files[path] = "2026-12-30,10:00,60,13380\n" * 40; has(restart(), "Total 3h 43m")
+    fly(60, hidden=True); assert file().endswith(",60,13440\n"), file()[-60:]; has(restart(), "Total 3h 44m")
+    r.set("SE", 1024); r.state("ANGL"); r.run(61); has(r.words(), "3h 45m"); r.set("SE", -1024); r.state("ANGL*"); r.run(3)
+    # The power goes in the middle of saving: at most that flight is lost, and the next one is right again
+    good = file(); sim.card = 23; fly(120); assert file().startswith(good) and not file().endswith("\n")
+    sim.card = None; has(restart(), "Total 3h 45m"); fly(60); has(restart(), "Total 3h 46m")
+    # The card does not answer: the total goes on in memory, and is saved when it does
+    sim.card = "gone"; good = file(); has(fly(60), "Total 3h 47m"); assert file() == good
+    sim.card = None; r.run(12); assert file().endswith(",60,%d\n" % (13440 + 61 + 60 + 60)), file()[-90:]
+    # A file that cannot be read is left alone
+    sim.card = "gone"; assert not totals(restart()); sim.card = None; good = file(); fly(30); assert file() == good
+    sim.files[path] = "x" * 900; assert not totals(restart()); fly(30); assert file() == "x" * 900
+    # The drone refused to arm: not a flight
+    sim.files[path] = "2026-12-30,10:00,60,600\n"; restart()
+    r.set("SE", 1024); r.run(20); r.set("SE", -1024); r.run(3); assert file().count("\n") == 1, file()
+    # Names a card cannot have, and long ones that leave less room
+    for name, stored in (('A/B:"C"', "A_B__C_"), ("Mobula8 HDZero1", "Mobula8 HDZero1")):
+        r.lua.execute(f"NAME = {name!r}; INFO = INFO or model.getInfo; CFG = CFG or CONFIG_CHUNK\n"
+                      "model.getInfo = function() local i = INFO(); i.name = NAME; return i end\n"
+                      "CONFIG_CHUNK = function() local c = CFG(); c.models[NAME] = c.models['Air 65 II']; return c end")
+        restart(); has(fly(80), name); assert sim.files[f"/LOGS/KnobView {stored}.csv"], name
+        r.set("SE", 1024); r.state("ANGL"); r.run(3); r.set("SE", -1024); r.state("ANGL*"); r.run(3)
+    return r
 
 
 def test_icons():
@@ -462,7 +509,7 @@ def test_icons():
     # Without the icon file the words are still there
     r = Radio("model2.yml", icons=False); r.run(3); assert not r.icons
     has(r.words(), "Safe", "SA", "Angle", "Drone battery", "Video mW", "Link 98%")
-    r.put("SA", 1024, 0.5); r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Flight time", "Radio")
+    r.put("SA", 1024, 0.5); r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Flight", "Radio")
     # Loading everything also has to stay within what EdgeTX allows
     r = Radio("model2.yml"); n = r.lua.execute("""local n = 0; debug.sethook(function() n = n + 10 end, "", 10)
         W = (function() """ + (ROOT / "WIDGETS/KnobView/main.lua").read_text() + """ end)()
@@ -476,7 +523,7 @@ def test_other():
     # Betaflight telemetry off: no battery or mode, and the arm switch decides the view
     r = Radio("model2.yml"); r.sensors(RxBt=0); r.lua.execute("ctx.volts = nil; SIM.heat = nil")
     r.lua.globals().SIM.fm = None
-    has(r.run(), "No data", "--"); has(r.put("SE", 1024, 1), "SE down", "Flight time")
+    has(r.run(), "No data", "--"); has(r.put("SE", 1024, 1), "SE down", "Flight")
 
     r = Radio("model3.yml")
     has(r.words(), "Not used", "-"); assert "Turtle" not in r.words(); r.fits()
@@ -489,7 +536,7 @@ def test_other():
 
 
 TESTS = (test_api, test_setup, test_flight, test_arming, test_power, test_student, test_meteor, test_motion, test_alerts,
-         test_heat, test_icons, test_other)
+         test_heat, test_icons, test_total, test_other)
 
 
 def main():

@@ -26,6 +26,7 @@ one look: in plain words, with icons and colors, and big enough to read in the a
 
 - **Colors with a meaning.** Green is a switch's first position, blue the middle, violet the last. Amber is a warning.
 - **It talks.** Low battery, time to land, too hot, and every minute flown, so you can keep your goggles on.
+- **It keeps count.** The time of this flight, and the total for each drone, saved on the radio.
 - **It reads your model.** If S1 limits your throttle, you see the real percentage.
 - **It moves.** The drone takes off when you arm and lands when you disarm. You can turn that off.
 

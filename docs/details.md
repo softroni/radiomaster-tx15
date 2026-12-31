@@ -17,6 +17,11 @@ Channels and the throttle limit are read live from the model's mixes. Everything
 *Arming* until it reports armed, *Not confirmed* if it has not after 15 seconds, and *Disarming* until it
 reports safe.
 
+**Total.** All the time this drone was armed since KnobView was installed, on the ground and live in the air. Each
+flight adds a line to `/LOGS/KnobView <model name>.csv` on the radio's card: date, time, seconds flown and seconds in
+total. The last line counts, so to start from another number, change its last value and keep the line break after it. A
+model with a new name starts a new file.
+
 **Temperature.** This is the flight controller's processor. The radio asks for it every 10 seconds, and only
 while the drone is safe, because a request takes stick updates away.
 

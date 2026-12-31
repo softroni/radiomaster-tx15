@@ -139,7 +139,7 @@ $('move').checked=!matchMedia('(prefers-reduced-motion: reduce)').matches
 $('move').addEventListener('change',safe(motion))
 const start=safe(()=>{
  lua('local js=require "js";local G=js.global;host_rect=function(...) G:host_rect(...) end;host_text=function(...) G:host_text(...) end;host_width=function(...) return G:host_width(...) end;host_circle=function(...) G:host_circle(...) end;host_mask=function(...) G:host_mask(...) end;host_icon=function(...) G:host_icon(...) end;host_line=function(...) G:host_line(...) end;host_say=function(...) G:host_say(...) end')
- lua(src('sim'));lua('CONFIG_CHUNK=function() '+src('config')+'\nend');lua('DENSE=2 ICONS_CHUNK=function() '+src('icons')+'\nend');lua('MODELS='+src('models'));lua('W=(function() '+src('main')+'\nend)()')
+ lua(src('sim'));lua('CONFIG_CHUNK=function() '+src('config')+'\nend');lua('DENSE=2 ICONS_CHUNK=function() '+src('icons')+'\nend');lua('MODELS='+src('models'));lua('SIM.files["/LOGS/KnobView Air 65 II.csv"]="2026-12-30,16:20,171,13265\\n"');lua('W=(function() '+src('main')+'\nend)()')
  $('model').innerHTML=/*NAMES*/[].map((n,i)=>`<option value="${i+1}">${n}</option>`).join('');$('model').value=2
  draw();boot();ok=true
  let last=0;const tick=now=>{if(ok&&now-last>50){lua(`SIM.t=SIM.t+${Math.min(50,Math.round((now-last)/10))}`);last=now;safe(()=>lua('W.refresh(ctx)'))()}requestAnimationFrame(tick)};requestAnimationFrame(tick)})

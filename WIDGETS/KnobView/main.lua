@@ -26,6 +26,7 @@ local EDGE      = 15     -- opening and closing of the "moved" banner
 local MIN_FLIGHT = 5     -- seconds; shorter is not a flight
 local ASK       = 1000   -- on the ground, ask the drone for its temperature every 10 s
 local STALE     = 3500   -- and forget the last answer after 35 s
+local SAVE      = 100    -- save the total 1 s after landing, when the animation is over
 local WAIT      = 1500   -- the drone's reports can be slow: allow 15 s to confirm arming
 
 -- Betaflight 4.5 says STAB, newer versions ANGL
@@ -91,6 +92,10 @@ end
 local GLOW = { [AMBER] = shades(250, 190, 80), [RED] = shades(245, 115, 110) }
 local function clamp(v) return math.max(0, math.min(100, v)) end
 local function clock(s) return string.format("%d:%02d", math.floor(s / 60), math.floor(s % 60)) end
+local function span(s)
+  if s < 60 then return s .. " s" elseif s < 3600 then return math.floor(s / 60) .. " min" end
+  return string.format("%dh %02dm", math.floor(s / 3600), math.floor(s / 60) % 60)
+end
 
 -- ---------- reading the model ----------
 
@@ -325,6 +330,47 @@ local function readHeat(w, may)
   return not w.flying and w.heat and w.heat > 0 and now - w.heatAt < STALE and w.heat or nil
 end
 
+-- ---------- total flight time ----------
+
+-- A file per drone in /LOGS, where an update of the widget cannot delete it. Each flight adds
+-- a line: date, time, seconds flown, seconds in total. The last whole line has the total, so
+-- if the power goes while saving, only that flight can be lost.
+local TAIL = 300         -- more than enough for the last few lines
+
+local function logPath(w)
+  return "/LOGS/KnobView " .. string.gsub(w.model, "[^%w%-_ ]", "_") .. ".csv"
+end
+
+-- nil if there is a file but it cannot be read: then nothing is shown or written
+local function readTotal(w)
+  local path = logPath(w)
+  local info = fstat(path)
+  if not info or info.size == 0 then return 0 end
+  local f = io.open(path, "r")
+  if not f then return nil end
+  if info.size > TAIL then io.seek(f, info.size - TAIL) end
+  local s = io.read(f, TAIL)
+  io.close(f)
+  local total = nil
+  for n in string.gmatch(s, ",(%d+)\r?\n") do total = tonumber(n) end
+  -- All of it was read and no flight is in it: only the first line was ever written
+  if not total and #s == info.size then return 0 end
+  return total
+end
+
+local function saveTotal(w)
+  local path = logPath(w)
+  local old, t = fstat(path), getDateTime()
+  local line = string.format("%d-%02d-%02d,%02d:%02d,%d,%d\n", t.year, t.mon, t.day, t.hour, t.min,
+                             w.unsaved, w.total)
+  if not old then line = "date,time,seconds,total seconds\n" .. line end
+  local f = io.open(path, "a")
+  if f then io.write(f, line); io.close(f) end
+  -- Only the size tells whether it reached the card
+  local new = fstat(path)
+  if new and new.size >= (old and old.size or 0) + #line then w.unsaved = 0 end
+end
+
 local function readState(w)
   local c, d = w.cfg, {}
   d.linked = getRSSI() > 0
@@ -354,13 +400,19 @@ local function readState(w)
   elseif w.flying and not flying then
     if not w.real then w.secs = 0 end              -- the drone never armed: not a flight
     if w.secs >= MIN_FLIGHT then w.lastFlight = w.secs end
+    local secs = math.floor(w.secs)
+    w.total, w.unsaved, w.landed = w.total and w.total + secs, w.unsaved + secs, now
   end
   if flying ~= w.flying then w.swap = now end
   w.flying = flying
   if flying then
     w.secs = (now - w.start) / 100
     if d.linked and (d.armed or not d.mode) then w.real = true end
+  elseif w.unsaved > 0 and w.total and now - w.landed > SAVE then
+    w.landed = now + 9 * SAVE                      -- if this fails, try again in 10 s
+    saveTotal(w)
   end
+  d.total = w.total and w.total + (flying and w.real and math.floor(w.secs) or 0)
 
   if flying and not d.linked then d.state, d.color = "Link lost", RED
   elseif flying and d.armed then d.state, d.color = "Armed", RED
@@ -493,12 +545,13 @@ local function pill(right, y, s, c)
   text(right - 10, y + 3, s, RIGHT, k)
   return right - w
 end
--- Small text with its icon, ending at `right`; gives where it starts
+-- Small text ending at `right`, with an icon if it has one; gives where it starts
 local function note(right, y, name, s)
   text(right, y, s, SMLSIZE + RIGHT, DIM)
-  local x = right - lcd.sizeText(s, SMLSIZE) - SMALL - 5
-  icon(x, y - 2, name, DIM)
-  return x
+  local x = right - lcd.sizeText(s, SMLSIZE)
+  if not name then return x end
+  icon(x - SMALL - 5, y - 2, name, DIM)
+  return x - SMALL - 5
 end
 
 local function heatText(d) return d.heat .. "°C" end
@@ -600,7 +653,15 @@ local function drawSetup(w, d, width, height)
   text(42, 7, w.model, 0, TEXT)
   local at = pill(width - 8, 5, d.state, d.color) - 12
   if d.linked then at = note(at, 9, "Link", "Link " .. round(d.lq) .. "%") - 14 end
-  if w.lastFlight then note(at, 9, "Clock", "Last " .. clock(w.lastFlight)) end
+  -- Flight times, as far as the drone's name leaves room for them
+  local last  = w.lastFlight and "Last " .. clock(w.lastFlight)
+  local total = d.linked and d.total and d.total > 0 and "Total " .. span(d.total)
+  local room  = at - 42 - lcd.sizeText(w.model, 0) - SMALL - 17
+  local need  = total and lcd.sizeText(total, SMLSIZE) or 0
+  if need > room then total, need = nil, 0 end
+  if last and need + 12 + lcd.sizeText(last, SMLSIZE) > room then last = nil end
+  if total then at = note(at, 9, not last and "Clock", total) - 12 end
+  if last then note(at, 9, "Clock", last) end
 
   local x = drawBattery(8, 38, half, "Drone", d.volts, "%.2f",
                         glide(w, "drone", d.volts and d.pct or 0, 0), d.vcolor, alive(w, d.alarm), d.pct,
@@ -674,7 +735,12 @@ local function drawFlight(w, d, width, height)
   local tx = 8 + bw + 6
   local tw = width - 8 - tx
   panel(tx, 40, tw, hero, PANEL)
-  text(tx + 14 + icon(tx + 10, 44, "Clock", DIM), 46, "Flight time", SMLSIZE, DIM)
+  text(tx + 14 + icon(tx + 10, 44, "Clock", DIM), 46, d.total and "Flight" or "Flight time", SMLSIZE, DIM)
+  if d.total then
+    local s = span(d.total)
+    text(tx + tw - 10, 46, s, SMLSIZE + RIGHT, TEXT)
+    text(tx + tw - 14 - lcd.sizeText(s, SMLSIZE), 46, "Total", SMLSIZE + RIGHT, DIM)
+  end
   local t = clock(w.secs)
   text(tx + math.floor(tw / 2), 40 + math.floor((hero - 74) / 2), t,
        (#t > 4 and DBLSIZE or XXLSIZE) + CENTER, TEXT)
@@ -757,6 +823,9 @@ local function setup(w)
   w.at, w.decay, w.drawn, w.swap = {}, 1, nil, nil
   w.buttons, w.video, w.talk, w.talkPos = nil, nil, nil, nil
   w.ready, w.armAt, w.hold = nil, nil, nil
+  w.unsaved = w.unsaved or 0
+  local total = readTotal(w)
+  w.total = total and total + w.unsaved
   for _, p in ipairs(POTS) do
     local f = getFieldInfo(p[2])
     if f then w.ids[p[1]] = f.id; w.pots[#w.pots + 1] = p[1] end

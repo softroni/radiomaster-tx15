@@ -63,6 +63,28 @@ local function srcId(raw)
 end
 function SIM.set(name, v) SIM.val[SRC[name]] = v end
 function getTime() return SIM.t end
+function getDateTime() return { year = 2026, mon = 12, day = 31, hour = 14, min = 5, sec = 0 } end
+-- The radio's card: the same few functions as EdgeTX's liolib.c, on files kept in SIM.files.
+-- SIM.card = "gone" fails to open files; a number is how many characters still get written.
+SIM.files, SIM.writes = {}, 0
+function fstat(path) return SIM.files[path] and { size = #SIM.files[path] } end
+io = {
+  open = function(path, mode)
+    if SIM.card == "gone" or mode == "r" and not SIM.files[path] then return nil, "error" end
+    SIM.files[path] = mode ~= "w" and SIM.files[path] or ""
+    return { path = path, at = 0 }
+  end,
+  seek = function(f, to) f.at = to; return 0 end,
+  read = function(f, n)
+    local s = string.sub(SIM.files[f.path], f.at + 1, f.at + n); f.at = f.at + #s; return s
+  end,
+  write = function(f, s)
+    SIM.writes = SIM.writes + 1
+    SIM.files[f.path] = SIM.files[f.path] .. (type(SIM.card) == "number" and string.sub(s, 1, SIM.card) or s)
+    return f
+  end,
+  close = function() end,
+}
 function getRSSI() return SIM.link and 90 or 0 end
 -- Like the radio: SA to SF have names here, SW1 to SW6 do not
 function getFieldInfo(n)
