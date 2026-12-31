@@ -47,7 +47,25 @@ that the drone's settings fit the radio's.
 `tests/buttons.py` is a copy of the radio firmware's button logic, used to test this with the
 model's own settings.
 
-The radio's own settings (video power buttons, KnobView screen, steady brightness) are made
+### Student on the trainer cable
+
+A RadioMaster Pocket can fly as the student. Connect the trainer (DSC) ports of both radios with
+a 3.5 mm cable with mono plugs, and choose the profile "Air 65 II" on the Pocket.
+
+- **SB up:** you fly. **SB middle:** the student flies. **SB down:** Turtle, you have the sticks.
+- The student only gets the four sticks. Arming, flight mode and video power stay with you, and
+  S1 limits the student's throttle too.
+- Without a signal on the cable the screen says "No student" and your own sticks are used. If the
+  cable comes out in the air, that takes about a second.
+- In that profile the Pocket's transmitter is off, so it cannot reach the drone past you.
+
+The Pocket's profile is made from a copy of its `MODELS` folder; put the file it makes on its card:
+
+    python tools/setup_pocket.py POCKET_MODELS OUTPUT
+
+## Settings
+
+The radio's own settings (video power buttons, student switch, KnobView screen, steady brightness) are made
 from a copy of its card, then written and read back:
 
     python tools/setup_radio.py BACKUP PLANNED

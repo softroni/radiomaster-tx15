@@ -15,7 +15,7 @@ MODES = {0: "Armed", 1: "Angle", 2: "Horizon", 6: "Headfree", 7: "Set front", 13
          19: "Clean view", 26: "Flight log", 35: "Turtle", 47: "Trainer"}
 AUX = {0: "SE", 1: "SA", 2: "SB", 3: "SC", 4: "SD", 5: "SF"}
 US = {"up": 988, "mid": 1500, "down": 2012}
-NOTHING = ("Off", "Normal", "Safe", "Air")   # no Betaflight mode selected
+NOTHING = ("Off", "Normal", "Safe", "Air", "You fly", "Student")   # no Betaflight mode selected
 
 
 def elrs_rounded(us):
@@ -56,7 +56,9 @@ def main():
         for sw in AUX.values():
             for pos in US:
                 want = names[sw][pos]
-                have = " + ".join(actual.get((sw, pos), [])) or None
+                # In the student position the radio sends the drone "up"
+                sent = "up" if sw == names.student and pos == "mid" else pos
+                have = " + ".join(actual.get((sw, sent), [])) or None
                 if want and have != (None if want in NOTHING else want):
                     diffs.append(f"{sw} {pos}: shows {want}, drone does {have or 'nothing'}")
         # SW1-SW5 arrive on AUX7, exactly or rounded, depending on the ExpressLRS mode

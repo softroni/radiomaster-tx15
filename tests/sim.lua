@@ -70,6 +70,7 @@ function getValue(id)
   if type(id) == "string" then return SIM.sensor[id] or 0 end
   return SIM.val[id] or -1024
 end
+function getTrainerStatus() return SIM.trainer or 0 end
 function getLogicalSwitchValue(i) return SIM.logic[i + 1] or false end
 model = {
   getInfo = function() return { name = SIM.model.name } end,

@@ -97,6 +97,20 @@ def add_power(text):
     return re.sub(r"(?m)^(cfsGroupOn: \n   1:\n      v: )1$", r"\g<1>0", text)
 
 
+def add_student(text):
+    """SB middle hands the sticks to a student's radio on the trainer cable. When nothing comes
+    in on the cable, EdgeTX uses the teacher's own sticks. The drone only hears Turtle from
+    SB, never the middle: it still has "flight log" there."""
+    new = mix(6, "MAX", -100) + mix(6, "SB", 100, how="REPL", switch="SB2")
+    if new in text:
+        return text
+    assert "func: TRAINER" not in text and "\ntrainerData: \n   mode: MASTER_TRAINER_JACK\n" in text
+    text = once(text, mix(6, "SB", 100), new)
+    functions = re.search(r"(?m)^customFn: \n((?: .*\n)+)", text).group(1)
+    n = 1 + max(int(i) for i in re.findall(r"(?m)^   (\d+):$", functions))
+    return once(text, functions, functions + f'   {n}:\n      swtch: "SB1"\n      func: TRAINER\n      def: "sticks,1"\n')
+
+
 def fix_backlight(text):
     head, body = text.split("\n", 1)
     assert head == f"checksum: {crc16(body.replace(chr(10), chr(13) + chr(10)).encode())}", "checksum"
@@ -124,7 +138,7 @@ def planned(source):
         if name in ("Meteor 75", "Air 65 II"):
             text = add_screen(text)
         if name == "Air 65 II":
-            text = add_power(text)
+            text = add_student(add_power(text))
         if path.name == "radio.yml":
             text = fix_backlight(text)
         result[str(path.relative_to(source))] = text

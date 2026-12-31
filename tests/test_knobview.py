@@ -4,7 +4,7 @@ from concurrent.futures import ProcessPoolExecutor
 from lupa.lua53 import LuaRuntime
 from PIL import ImageFont
 from buttons import NAMES, Buttons
-from models import to_lua
+from models import section, to_lua
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -112,7 +112,7 @@ def has(words, *wanted):
 def test_setup():
     r = Radio("model2.yml")
     has(r.words(), "Safe", "Drone battery", "4.28 V", "93%", "7.9 V", "80%", "Max throttle", "Rates",
-        "Angle", "Horizon", "Air", "Flight log", "Turtle", "Headfree", "Set front", "Clean view",
+        "Angle", "Horizon", "Air", "You fly", "Student", "Turtle", "Headfree", "Set front", "Clean view",
         "Trainer", "Armed", "Beeper", "Hold: Pit", "25", "100", "200", "400")
     # S1 multiplies throttle: the cap must match the mix, 50% to 100%
     for raw, want in ((-1024, "50%"), (0, "75%"), (1024, "100%")):
@@ -278,12 +278,43 @@ def test_power():
     return r
 
 
+def test_student():
+    """The teacher's and the student's own settings together, as EdgeTX's mixer runs them."""
+    text = SETTINGS["MODELS/model2.yml"]
+    functions = section(text, "customFn")
+    assert re.findall(r'swtch: "(\w+)"\n +func: TRAINER\n +def: "(.*)"', functions) == [("SB1", "sticks,1")]
+    assert "trainerData: \n   mode: MASTER_TRAINER_JACK\n" in text
+    number = re.findall(r"(?m)^   (\d+): *$", functions)
+    assert len(number) == len(set(number)), "two functions in one place"
+    mixes = [dict(re.findall(r'(?m)^ +(\w+): *"?(.*?)"? *$', m)) for m in re.split(r"(?m)^ - *$", section(text, "mixData"))[1:]]
+    def aux3(pos):
+        v = 0
+        for m in (m for m in mixes if m["destCh"] == "6"):
+            if m["swtch"] != "NONE" and m["swtch"] != f"SB{pos}": continue
+            v = (100 if m["srcRaw"] == "MAX" else (pos - 1) * 100) * int(m["weight"]) // 100
+        return v
+    assert [aux3(p) for p in (0, 1, 2)] == [-100, -100, 100], "the drone sees only Turtle"
+
+    r = Radio("model2.yml")
+    amber, teal = 0xFABE50, 0x5DCAA5
+    r.lua.execute("SIM.trainer = 1"); r.put("SB", 0, 0.5); has(r.words(), "SB", "Student")
+    r.run(3); assert r.around("Student") == teal
+    r.set("SE", 1024); r.state("ANGL"); r.run(3); has(r.words(), "Student flies"); r.fits()
+    r.lua.execute("SIM.trainer = 2"); r.run(0.5); has(r.words(), "No student")   # cable out
+    assert "Student flies" not in r.words()
+    r.run(3); has(r.words(), "No student"); r.lua.execute("SIM.trainer = 3"); r.run(3); has(r.words(), "Student flies")
+    r.put("SB", -1024, 0.5); has(r.words(), "You fly"); r.run(3)
+    assert "Student flies" not in r.words() and "Air 65 II" in r.words()
+    r = Radio("model2.yml"); r.put("SB", 0, 3); assert r.around("Student") == amber, "no student's radio"
+    return r
+
+
 def test_meteor():
     """The Meteor still has its old setup, so its screen must say so."""
     r = Radio("model1.yml")
     has(r.words(), "Meteor 75", "Max throttle", "25 mW", "100 mW", "200 mW", "Turtle", "Trainer",
         "Headfree", "Style 1")
-    for word in ("Flight log", "Clean view", "Video mW", "Rates"):
+    for word in ("Student", "Clean view", "Video mW", "Rates"):
         assert word not in r.words(), word
     r.set("SE", 1024); r.state("ANGL"); r.put("SB", 1024, 3)
     has(r.words(), "200 mW", "Armed")
@@ -368,7 +399,7 @@ def test_other():
     return r
 
 
-TESTS = (test_api, test_setup, test_flight, test_arming, test_power, test_meteor, test_motion, test_alerts, test_heat, test_other)
+TESTS = (test_api, test_setup, test_flight, test_arming, test_power, test_student, test_meteor, test_motion, test_alerts, test_heat, test_other)
 
 
 def main():

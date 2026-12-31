@@ -362,7 +362,13 @@ local function readState(w)
   for _, s in ipairs(w.switches) do
     local pos  = posOf(w.ids[s])
     local name = nameOf(w, s, pos)
-    watch(w, s, pos, name, s == "SE")   -- arming has its own animation
+    if s == w.names.student and pos == 2 then
+      -- EdgeTX: 1 connected, 3 connected again. Otherwise it ignores the switch: you fly
+      local t = getTrainerStatus()
+      d.student = t == 1 or t == 3
+      if not d.student then name = "No student" end
+    end
+    watch(w, s, name, name, s == "SE")   -- arming has its own animation
     if s ~= "SA" and s ~= "SE" and w.names[s] and not c.resting[name] then
       d.extras[#d.extras + 1] = name
       if c.caution[name] then d.caution = true end
@@ -486,7 +492,7 @@ local function drawSwitch(w, name, x, y, cw, h)
   local rh    = math.floor((h - 28) / #list)
   local at    = glide(w, name, two and (now == 3 and 2 or 1) or now)
   local top   = y + 25 + math.floor((rh - 18) / 2)
-  local c     = (isHot(w, name) or w.cfg.caution[nameOf(w, name, now)]) and AMBER or ON
+  local c     = (isHot(w, name) or w.last[name] == "No student" or w.cfg.caution[nameOf(w, name, now)]) and AMBER or ON
   panel(x + 4, y + 25 + round((at - 1) * rh), cw - 8, rh - 2, c)
   for i = 1, #list do
     local near = at - i < 0.5 and i - at < 0.5
@@ -569,7 +575,7 @@ end
 
 local function drawFlight(w, d, width, height)
   drawWhoop(21, 17, 13, bladeAngle(w, d.linked), d.linked and TEXT or RED)
-  text(42, 7, w.model, 0, TEXT)
+  text(42, 7, d.student and "Student flies" or w.model, 0, d.student and AMBER or TEXT)
   text(math.floor(width / 2), 3, d.mode or "", MIDSIZE + CENTER, TEXT)
   pill(width - 8, 6, d.state, d.color)
 

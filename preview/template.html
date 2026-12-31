@@ -37,7 +37,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
 @media(max-width:520px){.radio{border-radius:22px;padding:12px}#sw,#keys{grid-template-columns:repeat(3,1fr)}.knobs,.live{grid-template-columns:1fr}.row label{margin-left:0}}
 </style></head><body><main>
 <h1>KnobView</h1>
-<p>Flip SE down to arm and watch the drone take off into the flight view. SW1 to SW4 choose video power; hold SW5 for one second for Pit. This is the widget's real code with your radio's own models. The Meteor 75 shows what it does today, until it gets the same setup as the Air 65 II.</p>
+<p>Flip SE down to arm and watch the drone take off into the flight view. Put SB in the middle to let the student fly, and up to take over; untick the cable to see what happens without it. SW1 to SW4 choose video power; hold SW5 for one second for Pit. This is the widget's real code with your radio's own models. The Meteor 75 shows what it does today.</p>
 <div class="radio">
  <div class="knobs">
   <label for="s1"><i class="dial" id="d1"></i>S1<input type="range" id="s1" min="-1024" max="1024" value="430"></label>
@@ -52,6 +52,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;padding:0;margin:aut
 <div class="row" id="try">
  <button id="t-ready">On the ground</button><button id="t-fly">In flight</button><button id="t-low">Battery low</button><button id="t-hot">Too hot</button><button id="t-lost">Link lost</button>
  <label for="model">Model <select id="model"></select></label>
+ <label for="student" class="tick"><input type="checkbox" id="student" checked>Student's cable</label>
  <label for="move" class="tick"><input type="checkbox" id="move" checked>Animation</label>
 </div>
 <h2>Change what the drone reports</h2>
@@ -94,7 +95,7 @@ const draw=()=>{
 const state=()=>{
  for(const k of[1,2]){const v=+$('s'+k).value;set('s'+k,v);$('d'+k).style.transform=`rotate(${v/1024*140}deg)`}
  for(const s of SW)set(s,V[pos[s]])
- KEYS.forEach((_,i)=>set('SW'+(i+1),i==key?1024:-1024));lua(`SIM.logic[4]=${pit}`)
+ KEYS.forEach((_,i)=>set('SW'+(i+1),i==key?1024:-1024));lua(`SIM.logic[4]=${pit};SIM.trainer=${$('student').checked?1:2}`)
  const v=+$('volts').value,t=+$('temp').value,q=+$('lq').value,x=+$('tx').value
  $('o-volts').textContent=v.toFixed(2)+' V';$('o-temp').textContent=t+' °C';$('o-lq').textContent=q+'%';$('o-tx').textContent=x.toFixed(1)+' V'
  lua(`SIM.link=${link};SIM.heat=${link?t:'nil'};SIM.fm="${['ANGL','HOR','AIR'][pos.SA]+(pos.SE==2?'':'*')}"
@@ -123,6 +124,7 @@ $('keys').addEventListener('contextmenu',e=>{if(e.target.closest('#k-4'))e.preve
 for(const t of['pointerup','pointercancel','blur'])addEventListener(t,letGo)
 $('keys').addEventListener('keyup',onPit(letGo))
 for(const i of['s1','s2','volts','temp','lq','tx'])$(i).addEventListener('input',safe(state))
+$('student').addEventListener('change',safe(state))
 $('model').addEventListener('change',safe(boot))
 $('move').checked=!matchMedia('(prefers-reduced-motion: reduce)').matches
 $('move').addEventListener('change',safe(motion))
