@@ -3,11 +3,14 @@ import glob, pathlib, re, sys
 from concurrent.futures import ProcessPoolExecutor
 from lupa.lua53 import LuaRuntime
 from PIL import ImageFont
-from models import to_lua
+from models import section, to_lua
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+from setup_radio import planned
 MODELS = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else \
     pathlib.Path(sorted(glob.glob(str(ROOT / "backup/TX15MAX-*/MODELS")))[-1])
+SETTINGS = planned(MODELS.parent)
 LIMIT = 20000  # MAX_INSTRUCTIONS in EdgeTX 3.0 lua_widget.cpp
 FONT = "/System/Library/Fonts/Helvetica.ttc"
 fonts = {}
@@ -36,7 +39,7 @@ class Radio:
         src = lambda p: (ROOT / p).read_text()
         self.lua.execute(src("tests/sim.lua"))
         self.lua.execute("CONFIG_CHUNK = function() " + src("WIDGETS/KnobView/config.lua") + "\nend")
-        self.lua.execute("SIM.model = " + to_lua(MODELS / model))
+        self.lua.execute("SIM.model = " + to_lua(SETTINGS["MODELS/" + model]))
         self.lua.execute("W = (function() " + src("WIDGETS/KnobView/main.lua") + "\nend)()")
         self.lua.execute(f"""
           ctx = W.create({{x=0,y=0,w={w},h={h}}}, {{}})
@@ -50,7 +53,7 @@ class Radio:
             assert(ok, err)
             return n
           end""")
-        self.set("SW2", 1024)
+        self.set("SW5", 1024)
         self.sensors(RxBt=4.28, RQly=98)
         self.lua.globals().SIM.sensor["tx-voltage"] = 7.9
         self.run(1)
@@ -216,6 +219,33 @@ def test_heat():
     return r
 
 
+def test_power():
+    """Each button sends its own power, and a glitch in the radio's buttons ends at 25."""
+    text = SETTINGS["MODELS/model2.yml"]
+    buttons = re.findall(r'(?m)^   (SW\d):\n +name: "(\w+)"\n +type: (\w+)\n +group: (\d)\n +start: (\w+)',
+                         section(text, "customSwitches"))
+    group = [b for b in buttons if b[3] == "1"]
+    assert all(b[4] == "START_PREVIOUS" for b in group), "a normal start keeps the last choice"
+    weights = dict(re.findall(r'destCh: 10\n +srcRaw: "(SW\d)"(?:\n +.*?)*?\n +weight: (-?\d+)', text))
+    sent = lambda on: sum(int(w) * (1 if sw == on else -1) for sw, w in weights.items())
+    assert {b[1]: sent(b[0]) for b in group} == {"PIT": -100, "100": -50, "25": 0, "200": 50, "400": 100}
+    # evalFunctionSwitches in EdgeTX: every pressed button turns the others in its group off
+    on = {b[0]: b[1] == "400" for b in buttons}
+    for name, *_, g, _ in buttons:
+        if g == "1":
+            on.update({b[0]: b[0] == name for b in group})
+    assert [b[1] for b in group if on[b[0]]] == ["25"], on
+    # The screen names them in the same order
+    r = Radio("model2.yml")
+    shown = [t[2] for t in sorted(r.texts) if t[2] in ("Pit", "25", "100", "200", "400")]
+    assert [s.upper() for s in shown] == [b[1] for b in group], shown
+    for b, label in zip(group, shown):
+        for other in group: r.set(other[0], -1024)
+        r.put(b[0], 1024, 3)
+        assert r.around(label) == 0x5DCAA5, label
+    return r
+
+
 def test_meteor():
     """The Meteor still has its old setup, so its screen must say so."""
     r = Radio("model1.yml")
@@ -306,7 +336,7 @@ def test_other():
     return r
 
 
-TESTS = (test_api, test_setup, test_flight, test_arming, test_meteor, test_motion, test_alerts, test_heat, test_other)
+TESTS = (test_api, test_setup, test_flight, test_arming, test_power, test_meteor, test_motion, test_alerts, test_heat, test_other)
 
 
 def main():

@@ -82,9 +82,9 @@ const VOICE={'angmod.wav':'angle mode','fm-hor.wav':'flight mode horizon','airmo
 let said=[],saidAt=0
 window.host_say=s=>{const now=performance.now();if(now-saidAt>1500)said=[];saidAt=now;said.push(VOICE[s]||s);$('say').textContent='Radio says: “'+said.join(', ')+'”'}
 const lua=s=>fengari.load(s)()
-const SW=['SA','SB','SC','SD','SE','SF'],P=['Up','Mid','Down'],V=[-1024,0,1024],KEYS=['Pit','25','100','200','400']
+const SW=['SA','SB','SC','SD','SE','SF'],P=['Up','Mid','Down'],V=[-1024,0,1024],KEYS=['Pit','400','200','100','25']
 const pos={SA:0,SB:0,SC:0,SD:0,SE:0,SF:0}
-let key=1,link=true,ok=false
+let key=4,link=true,ok=false
 const fail=e=>{$('err').textContent='The preview stopped: '+(e&&e.message||e)}
 const safe=f=>(...a)=>{try{return f(...a)}catch(e){ok=false;fail(e)}}
 const set=(n,v)=>lua(`SIM.set("${n}",${v})`)
@@ -101,10 +101,10 @@ const state=()=>{
  SIM.sensor.RxBt=${v};SIM.sensor.RQly=${q};SIM.sensor["tx-voltage"]=${x} if ctx then ctx.asked=nil end`)}
 const motion=()=>lua(`ctx.cfg.animate=${$('move').checked}`)
 const boot=()=>{state();$('keys').hidden=$('model').value==1;lua(`SIM.model=MODELS[${+$('model').value}];ctx=W.create({x=0,y=0,w=480,h=320},{});for i=1,17 do W.refresh(ctx) end`);motion()}
-const scene=(o={})=>{Object.assign(pos,{SA:0,SB:0,SC:0,SD:0,SE:0,SF:0},o.pos);link=o.link!==false;key=o.key??1
+const scene=(o={})=>{Object.assign(pos,{SA:0,SB:0,SC:0,SD:0,SE:0,SF:0},o.pos);link=o.link!==false
  $('volts').value=o.volts??4.28;$('temp').value=o.temp??43;$('lq').value=o.lq??98;draw();state()}
 const fly={SE:2}
-const SCENES={'t-ready':{},'t-fly':{pos:fly,volts:3.86,temp:51},'t-low':{pos:fly,volts:3.4,key:2,temp:58,lq:84},'t-hot':{volts:3.95,temp:83,key:4},'t-lost':{pos:fly,volts:3.8,link:false}}
+const SCENES={'t-ready':{},'t-fly':{pos:fly,volts:3.86,temp:51},'t-low':{pos:fly,volts:3.4,temp:58,lq:84},'t-hot':{volts:3.95,temp:83},'t-lost':{pos:fly,volts:3.8,link:false}}
 $('try').addEventListener('click',safe(e=>{const s=SCENES[e.target.id];if(!s)return
  if(e.target.id=='t-lost'&&pos.SE!=2){scene(SCENES['t-fly']);lua('for i=1,40 do SIM.t=SIM.t+5 W.refresh(ctx) end')}
  scene(s)}))

@@ -9,8 +9,10 @@ import pathlib, re, sys
 
 # 25 mW sits at the centre because a drone that has not heard the radio yet assumes the
 # centre: it then starts at the lowest power.
-POWER = [("PIT", -50, (0, 0, 160)), ("25", 0, (0, 120, 0)), ("100", -25, (150, 110, 0)),
-         ("200", 25, (200, 60, 0)), ("400", 50, (200, 0, 0))]
+# The radio keeps the last button chosen. But when it restarts its button chip, it can see
+# all of them pressed for a moment, and then the highest number wins: so 25 comes last.
+POWER = [("PIT", -50, (0, 0, 160)), ("400", 50, (200, 0, 0)), ("200", 25, (200, 60, 0)),
+         ("100", -25, (150, 110, 0)), ("25", 0, (0, 120, 0))]
 BRIGHTNESS = 80   # percent
 
 
@@ -58,13 +60,15 @@ def add_screen(text):
 
 
 def add_power(text):
-    if mix(10, "SW1", -50) in text:
-        return text   # already done
+    new = "".join(mix(10, f"SW{i}", w) for i, (_, w, _) in enumerate(POWER, 1) if w)
+    if new in text:
+        return text   # already done: keep the power that is selected now
     # Exactly one button of the group is on, so CH11 is twice its weight.
     # -100, -50, 0, 50 and 100% stay distinct in every ExpressLRS switch mode.
-    text = once(text, mix(10, "P1", 100), "".join(
-        mix(10, f"SW{i}", w) for i, (_, w, _) in enumerate(POWER, 1) if w))
-    text = once(text, '   9:\n      swtch: "SW12"\n      func: RGB_LED\n      def: "Bfwrd,0,On"\n', "")
+    old = "".join(re.findall(r"(?m)^ -\n   destCh: 10\n(?:   .*\n)+", text))
+    assert old == mix(10, "P1", 100) or set(re.findall(r'srcRaw: "(.*)"', old)) <= {f"SW{i}" for i in range(1, 6)}
+    text = once(text, old, new)
+    text = text.replace('   9:\n      swtch: "SW12"\n      func: RGB_LED\n      def: "Bfwrd,0,On"\n', "")
     old = re.search(r"(?m)^customSwitches: \n((?: .*\n)+)", text).group(1)
     new = "".join(button(i, name, "2POS", 1, int(name == "25"), on, (8, 8, 10))
                   for i, (name, _, on) in enumerate(POWER, 1))
@@ -88,9 +92,9 @@ def fix_backlight(text):
     return f"checksum: {crc16(body.replace(chr(10), chr(13) + chr(10)).encode())}\n{body}"
 
 
-def main(source, dest):
-    source, dest = pathlib.Path(source), pathlib.Path(dest)
-    assert source.resolve() != dest.resolve()
+def planned(source):
+    """The settings KnobView needs, as {path: text}, made from a copy of the radio."""
+    source, result = pathlib.Path(source), {}
     for path in sorted(source.glob("MODELS/model*.yml")) + [source / "RADIO/radio.yml"]:
         raw = path.read_bytes()
         text = raw.decode("utf-8").replace("\r\n", "\n")
@@ -103,7 +107,14 @@ def main(source, dest):
             text = add_power(text)
         if path.name == "radio.yml":
             text = fix_backlight(text)
-        out = dest / path.relative_to(source)
+        result[str(path.relative_to(source))] = text
+    return result
+
+
+def main(source, dest):
+    assert pathlib.Path(source).resolve() != pathlib.Path(dest).resolve()
+    for name, text in planned(source).items():
+        out = pathlib.Path(dest) / name
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(text.replace("\n", "\r\n").encode())
 

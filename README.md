@@ -33,6 +33,9 @@ says that one reading is late. "Telemetry lost" and the signal warnings still sp
 Install: copy `WIDGETS/KnobView` to `/WIDGETS/` on the radio, then add it to a
 full-screen layout from the screen settings.
 
+Video power is on SW1 to SW5: Pit, 400, 200, 100, 25 mW. The radio comes back with the last
+one chosen. If its buttons glitch while it starts, the highest number wins, which is 25.
+
 The radio's own settings (video power buttons, KnobView screen, steady brightness) are made
 from a copy of its card, then written and read back:
 

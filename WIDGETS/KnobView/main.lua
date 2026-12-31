@@ -696,9 +696,10 @@ end
 local function tick(w)
   scanStep(w)
   if not w.map then return nil end
-  -- Use the buttons only when the model really sends the first and last to the drone
+  -- Use the buttons only when the model really sends them to the drone. The last one is
+  -- not in the mixes: 25 mW is what is left when no other button is on.
   local b = w.buttons
-  if b and w.map.used[b[1]] and w.map.used[b[5]] then
+  if b and w.map.used[b[1]] and w.map.used[b[4]] then
     w.video, w.talk = { b[1], b[2], b[3], b[4], b[5] }, b[6]
   end
   w.knobs = {}

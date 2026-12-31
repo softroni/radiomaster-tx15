@@ -5,7 +5,8 @@
 --
 -- Switch: { up = "...", mid = "...", down = "..." }  (about 10 letters each)
 -- Knob:   { label = "...", steps = { low, middle, high } }
--- video:  names for the buttons SW1 to SW5, shown only when all five are set up.
+-- video:  names for the buttons SW1 to SW5, shown only when they are set up. 25 comes last
+--         because that is where the radio lands if its buttons glitch (tools/setup_radio.py).
 -- A switch with no names shows "?" if it is sent to the drone, "-" if not.
 
 local whoop = {
@@ -16,7 +17,7 @@ local whoop = {
   SE = { up = "Safe",   down = "Armed" },
   SF = { up = "Off",    down = "Beeper" },
   S2 = { label = "Rates", steps = { "Soft", "Normal", "Fast" } },
-  video = { "Pit", "25", "100", "200", "400" },
+  video = { "Pit", "400", "200", "100", "25" },
 }
 
 -- What the Meteor does today. Use `whoop` for it once that drone has the same setup.

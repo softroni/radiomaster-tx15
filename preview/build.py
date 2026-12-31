@@ -1,11 +1,13 @@
 """Build preview/index.html from the real widget files: python preview/build.py [MODELS dir]"""
 import glob, json, pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
 from models import to_lua
+from setup_radio import planned
 
 folder = sys.argv[1] if len(sys.argv) > 1 else sorted(glob.glob(str(ROOT / "backup/TX15MAX-*/MODELS")))[-1]
-models = [to_lua(f"{folder}/model{i}.yml") for i in (1, 2)]
+settings = planned(pathlib.Path(folder).parent)
+models = [to_lua(settings[f"MODELS/model{i}.yml"]) for i in (1, 2)]
 names = [re.match(r'\{name="([^"]*)"', m).group(1) for m in models]
 page = (ROOT / "preview/template.html").read_text()
 for key, value in {

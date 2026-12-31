@@ -153,7 +153,8 @@ function loadScript() return CONFIG_CHUNK end
 --
 -- Switch: { up = "...", mid = "...", down = "..." }  (about 10 letters each)
 -- Knob:   { label = "...", steps = { low, middle, high } }
--- video:  names for the buttons SW1 to SW5, shown only when all five are set up.
+-- video:  names for the buttons SW1 to SW5, shown only when they are set up. 25 comes last
+--         because that is where the radio lands if its buttons glitch (tools/setup_radio.py).
 -- A switch with no names shows "?" if it is sent to the drone, "-" if not.
 
 local whoop = {
@@ -164,7 +165,7 @@ local whoop = {
   SE = { up = "Safe",   down = "Armed" },
   SF = { up = "Off",    down = "Beeper" },
   S2 = { label = "Rates", steps = { "Soft", "Normal", "Fast" } },
-  video = { "Pit", "25", "100", "200", "400" },
+  video = { "Pit", "400", "200", "100", "25" },
 }
 
 -- What the Meteor does today. Use `whoop` for it once that drone has the same setup.
@@ -899,9 +900,10 @@ end
 local function tick(w)
   scanStep(w)
   if not w.map then return nil end
-  -- Use the buttons only when the model really sends the first and last to the drone
+  -- Use the buttons only when the model really sends them to the drone. The last one is
+  -- not in the mixes: 25 mW is what is left when no other button is on.
   local b = w.buttons
-  if b and w.map.used[b[1]] and w.map.used[b[5]] then
+  if b and w.map.used[b[1]] and w.map.used[b[4]] then
     w.video, w.talk = { b[1], b[2], b[3], b[4], b[5] }, b[6]
   end
   w.knobs = {}
@@ -938,7 +940,7 @@ return { name = "KnobView", options = {}, create = create, update = update,
          refresh = refresh, background = background }
 </script>
 <script type="text/plain" id="lua-models">{{name="Meteor 75",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0},{src="P1",weight=25,offset=75,mltpx=1},{src="P1",weight=25,offset=-25,mltpx=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0}},[11]={{src="P1",weight=100,offset=0,mltpx=0}},[12]={{src="P2",weight=100,offset=0,mltpx=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0}}}},
-{name="Air 65 II",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0},{src="P1",weight=25,offset=75,mltpx=1},{src="P1",weight=25,offset=-25,mltpx=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0}},[11]={{src="SW1",weight=-50,offset=0,mltpx=0},{src="SW3",weight=-25,offset=0,mltpx=0},{src="SW4",weight=25,offset=0,mltpx=0},{src="SW5",weight=50,offset=0,mltpx=0}},[12]={{src="P2",weight=100,offset=0,mltpx=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0}}}}}</script>
+{name="Air 65 II",mixes={[1]={{src="I3",weight=100,offset=0,mltpx=0}},[2]={{src="I1",weight=100,offset=0,mltpx=0}},[3]={{src="I2",weight=100,offset=0,mltpx=0},{src="P1",weight=25,offset=75,mltpx=1},{src="P1",weight=25,offset=-25,mltpx=0}},[4]={{src="I0",weight=100,offset=0,mltpx=0}},[5]={{src="SE",weight=100,offset=0,mltpx=0}},[6]={{src="SA",weight=100,offset=0,mltpx=0}},[7]={{src="SB",weight=100,offset=0,mltpx=0}},[8]={{src="SC",weight=100,offset=0,mltpx=0}},[9]={{src="SD",weight=100,offset=0,mltpx=0}},[10]={{src="SF",weight=100,offset=0,mltpx=0}},[11]={{src="SW1",weight=-50,offset=0,mltpx=0},{src="SW2",weight=50,offset=0,mltpx=0},{src="SW3",weight=25,offset=0,mltpx=0},{src="SW4",weight=-25,offset=0,mltpx=0}},[12]={{src="P2",weight=100,offset=0,mltpx=0}},[15]={{src="TILT_X",weight=100,offset=0,mltpx=0}},[16]={{src="TILT_Y",weight=100,offset=0,mltpx=0}}}}}</script>
 <script src="https://cdn.jsdelivr.net/npm/fengari-web@0.1.4/dist/fengari-web.js"></script>
 <script>{
 const $=i=>document.getElementById(i),src=i=>$('lua-'+i).textContent
@@ -955,9 +957,9 @@ const VOICE={'angmod.wav':'angle mode','fm-hor.wav':'flight mode horizon','airmo
 let said=[],saidAt=0
 window.host_say=s=>{const now=performance.now();if(now-saidAt>1500)said=[];saidAt=now;said.push(VOICE[s]||s);$('say').textContent='Radio says: “'+said.join(', ')+'”'}
 const lua=s=>fengari.load(s)()
-const SW=['SA','SB','SC','SD','SE','SF'],P=['Up','Mid','Down'],V=[-1024,0,1024],KEYS=['Pit','25','100','200','400']
+const SW=['SA','SB','SC','SD','SE','SF'],P=['Up','Mid','Down'],V=[-1024,0,1024],KEYS=['Pit','400','200','100','25']
 const pos={SA:0,SB:0,SC:0,SD:0,SE:0,SF:0}
-let key=1,link=true,ok=false
+let key=4,link=true,ok=false
 const fail=e=>{$('err').textContent='The preview stopped: '+(e&&e.message||e)}
 const safe=f=>(...a)=>{try{return f(...a)}catch(e){ok=false;fail(e)}}
 const set=(n,v)=>lua(`SIM.set("${n}",${v})`)
@@ -974,10 +976,10 @@ const state=()=>{
  SIM.sensor.RxBt=${v};SIM.sensor.RQly=${q};SIM.sensor["tx-voltage"]=${x} if ctx then ctx.asked=nil end`)}
 const motion=()=>lua(`ctx.cfg.animate=${$('move').checked}`)
 const boot=()=>{state();$('keys').hidden=$('model').value==1;lua(`SIM.model=MODELS[${+$('model').value}];ctx=W.create({x=0,y=0,w=480,h=320},{});for i=1,17 do W.refresh(ctx) end`);motion()}
-const scene=(o={})=>{Object.assign(pos,{SA:0,SB:0,SC:0,SD:0,SE:0,SF:0},o.pos);link=o.link!==false;key=o.key??1
+const scene=(o={})=>{Object.assign(pos,{SA:0,SB:0,SC:0,SD:0,SE:0,SF:0},o.pos);link=o.link!==false
  $('volts').value=o.volts??4.28;$('temp').value=o.temp??43;$('lq').value=o.lq??98;draw();state()}
 const fly={SE:2}
-const SCENES={'t-ready':{},'t-fly':{pos:fly,volts:3.86,temp:51},'t-low':{pos:fly,volts:3.4,key:2,temp:58,lq:84},'t-hot':{volts:3.95,temp:83,key:4},'t-lost':{pos:fly,volts:3.8,link:false}}
+const SCENES={'t-ready':{},'t-fly':{pos:fly,volts:3.86,temp:51},'t-low':{pos:fly,volts:3.4,temp:58,lq:84},'t-hot':{volts:3.95,temp:83},'t-lost':{pos:fly,volts:3.8,link:false}}
 $('try').addEventListener('click',safe(e=>{const s=SCENES[e.target.id];if(!s)return
  if(e.target.id=='t-lost'&&pos.SE!=2){scene(SCENES['t-fly']);lua('for i=1,40 do SIM.t=SIM.t+5 W.refresh(ctx) end')}
  scene(s)}))

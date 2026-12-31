@@ -1,4 +1,4 @@
-"""Turn an EdgeTX model .yml into the Lua table that sim.lua uses."""
+"""Turn the text of an EdgeTX model .yml into the Lua table that sim.lua uses."""
 import re
 
 MLTPX = {"ADD": 0, "MUL": 1, "REPL": 2}
@@ -13,8 +13,7 @@ def quote(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def to_lua(path):
-    text = open(path, encoding="utf-8", errors="replace").read()
+def to_lua(text):
     mixes = {}
     for item in re.split(r"(?m)^ -\s*$", section(text, "mixData"))[1:]:
         d = dict(re.findall(r"(?m)^\s+(\w+): *(.*?)\s*$", item))
